@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "ContainerItem.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "alife_simulator.h"
 #include "specific_character.h"
@@ -207,7 +208,7 @@ void add_online_impl(CSE_ALifeDynamicObject* object, const bool& update_registri
 			object->alife().server().Process_spawn(tNetPacket, clientID,FALSE, l_tpALifeInventoryItem->base());
 			l_tpALifeDynamicObject->s_flags.bit_and(u16(-1) ^ M_SPAWN_UPDATE);
 			l_tpALifeDynamicObject->m_bOnline = true;
-			if (xr_strcmp(l_tpALifeDynamicObject->s_name.c_str(), "itm_backpack") == 0 &&
+			if (CContainerItem::IsContainerEntity(*l_tpALifeDynamicObject) &&
 				!l_tpALifeDynamicObject->children.empty())
 				parents.push_back(l_tpALifeDynamicObject);
 		}

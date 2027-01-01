@@ -100,7 +100,7 @@ void xrServer::Process_event_ownership(NET_Packet& P, ClientID sender, u32 time,
 		{
 			auto* pack = smart_cast<CBackpack*>(actor->inventory().ItemFromSlot(BACKPACK_SLOT));
 			luabind::functor<bool> fits;
-			if (pack && pack->IsTetrisBackpack() &&
+			if (pack && pack->SupportsContents() &&
 				ai().script_engine().functor("z_tetris_backpack_inventory.can_acquire", fits) &&
 				!fits(pack->lua_game_object(), item->lua_game_object()))
 			{

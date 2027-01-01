@@ -82,7 +82,7 @@ void CActor::OnEvent(NET_Packet& P, u16 type)
 					!inventory().ItemFromSlot(BACKPACK_SLOT))
 				{
 					auto* backpack = smart_cast<CBackpack*>(_GO);
-					if (backpack && backpack->IsTetrisBackpack() &&
+					if (backpack && backpack->SupportsContents() &&
 						inventory().CanPutInSlot(backpack, BACKPACK_SLOT))
 						inventory().Slot(BACKPACK_SLOT, backpack, true, false);
 				}

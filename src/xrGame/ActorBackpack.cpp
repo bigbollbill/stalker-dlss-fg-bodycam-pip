@@ -36,15 +36,10 @@ BOOL CBackpack::net_Spawn(CSE_Abstract* DC)
 	return inherited::net_Spawn(DC);
 }
 
-bool CBackpack::IsTetrisBackpack() const
-{
-	return xr_strcmp(cNameSect().c_str(), "itm_backpack") == 0;
-}
-
 void SyncTetrisGroundBackpack(CSE_ALifeDynamicObject& entity)
 {
 	if (!g_pGameLevel || !strstr(Core.Params, "-dbg") || entity.ID_Parent != u16(-1) ||
-		xr_strcmp(entity.s_name.c_str(), "itm_backpack") != 0)
+		!CContainerItem::IsContainerEntity(entity))
 		return;
 	// The switcher clears m_bOnline before tearing down the live projection.
 	if (!Level().Server || Level().Server->ID_to_entity(entity.ID) != &entity)

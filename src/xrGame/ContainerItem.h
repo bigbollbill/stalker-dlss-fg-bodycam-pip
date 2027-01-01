@@ -14,6 +14,7 @@ public:
     void OnEvent(NET_Packet& packet, u16 type) override;
     void net_Relcase(CObject* object) override;
     float Weight() const override;
+    static bool IsContainerEntity(const CSE_Abstract& entity);
     bool HasContainerChild(u16 id) const;
     bool SupportsContents() const { return ContainerContentsEnabled(); }
     CActor* CarryingActor() const;

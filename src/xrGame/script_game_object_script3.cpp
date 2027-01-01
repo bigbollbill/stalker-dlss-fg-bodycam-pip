@@ -329,6 +329,7 @@ class_<CScriptGameObject> script_register_game_object2(class_<CScriptGameObject>
 		.def("iterate_belt", &CScriptGameObject::IterateBelt)
 		.def("iterate_inventory_box", &CScriptGameObject::IterateInventoryBox)
 		.def("tetris_backpack_item_count", &CScriptGameObject::TetrisBackpackItemCount)
+		.def("tetris_box_item_count", &CScriptGameObject::TetrisBoxItemCount)
 		.def("tetris_backpack_move", &CScriptGameObject::TetrisBackpackMove)
 		.def("tetris_backpack_first_item", &CScriptGameObject::TetrisBackpackFirstItem)
 		.def("tetris_backpack_iterate", &CScriptGameObject::TetrisBackpackIterate)

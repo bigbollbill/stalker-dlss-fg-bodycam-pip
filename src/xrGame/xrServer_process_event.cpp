@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "xrServer.h"
+#include "ContainerItem.h"
 #include "game_sv_single.h"
 #include "alife_simulator.h"
 #include "xrserver_objects.h"
@@ -89,7 +90,7 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
 	case GE_OWNERSHIP_TAKE:
 		{
 			if (game->Type() == eGameIDSingle && receiver &&
-				xr_strcmp(receiver->s_name.c_str(), "itm_backpack") == 0)
+				CContainerItem::IsContainerEntity(*receiver))
 			{
 				Msg("! [Tetris inventory] Use the test move command for backpack %u", destination);
 				break;
@@ -115,14 +116,14 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
 			const u16 item_id = P.r_u16();
 			const auto* item = ID_to_entity(item_id);
 			if (type != GE_LAUNCH_ROCKET && game->Type() == eGameIDSingle && item &&
-				!item->children.empty() && xr_strcmp(item->s_name.c_str(), "itm_backpack") == 0)
+				!item->children.empty() && CContainerItem::IsContainerEntity(*item))
 			{
 				const auto payload_pos = P.r_tell();
 				const bool destroying = !P.r_eof() && P.r_u8() != 0;
 				P.r_seek(payload_pos);
 				const CSE_Abstract* owner = receiver;
 				xr_set<u16> visited;
-				while (owner && xr_strcmp(owner->s_name.c_str(), "itm_backpack") == 0 &&
+				while (owner && CContainerItem::IsContainerEntity(*owner) &&
 					visited.insert(owner->ID).second)
 					owner = ID_to_entity(owner->ID_Parent);
 				const bool actor_drop = owner && smart_cast<const CSE_ALifeCreatureActor*>(owner);

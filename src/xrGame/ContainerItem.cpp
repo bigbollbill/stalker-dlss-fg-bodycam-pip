@@ -5,6 +5,13 @@
 #include "Inventory.h"
 #include "level.h"
 #include "xrMessages.h"
+#include "xrServer_Objects.h"
+#include "clsid_game.h"
+
+bool CContainerItem::IsContainerEntity(const CSE_Abstract& entity)
+{
+	return entity.m_tClassID == CLSID_EQUIPMENT_BACKPACK;
+}
 
 bool TetrisCanAcquireItem(CActor& actor, CGameObject& item)
 {
@@ -14,11 +21,11 @@ bool TetrisCanAcquireItem(CActor& actor, CGameObject& item)
 		return true;
 
 	const auto* equipped = smart_cast<CBackpack*>(actor.inventory().ItemFromSlot(BACKPACK_SLOT));
-	if (equipped && equipped->IsTetrisBackpack())
+	if (equipped && equipped->SupportsContents())
 		return true;
 
 	auto* backpack = smart_cast<CBackpack*>(&item);
-	return backpack && backpack->IsTetrisBackpack() && actor.inventory().CanPutInSlot(backpack, BACKPACK_SLOT);
+	return backpack && backpack->SupportsContents() && actor.inventory().CanPutInSlot(backpack, BACKPACK_SLOT);
 }
 
 u16 TetrisPickupSlot(CActor& actor, CInventoryItem& item)

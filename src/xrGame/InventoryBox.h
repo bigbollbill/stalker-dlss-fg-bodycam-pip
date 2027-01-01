@@ -31,6 +31,10 @@ public:
 	static bool GridDiagnosticsEnabled();
 	bool PlaceGridItem(PIItem item, Ivector2& position, bool exact);
 	IC bool IsEmpty() const { return m_items.empty(); }
+	bool HasGridTransferItem(u16 id) const
+	{
+		return std::find(m_items.begin(), m_items.end(), id) != m_items.end();
+	}
 	virtual void UpdateCL();
 
 	IC void set_in_use(bool status) { m_in_use = status; }

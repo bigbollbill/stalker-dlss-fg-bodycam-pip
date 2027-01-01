@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "ContainerItem.h"
 #include "xrServer_Objects_ALife.h"
 #include "alife_simulator.h"
 #include "alife_schedule_registry.h"
@@ -232,7 +233,7 @@ void CSE_ALifeInventoryBox::add_online(const bool& update_registries)
 		object->alife().server().Process_spawn(tNetPacket, clientID,FALSE, l_tpALifeInventoryItem->base());
 		l_tpALifeDynamicObject->s_flags.bit_and(u16(-1) ^ M_SPAWN_UPDATE);
 		l_tpALifeDynamicObject->m_bOnline = true;
-		if (xr_strcmp(l_tpALifeDynamicObject->s_name.c_str(), "itm_backpack") == 0 &&
+		if (CContainerItem::IsContainerEntity(*l_tpALifeDynamicObject) &&
 			!l_tpALifeDynamicObject->children.empty())
 			add_online_impl(l_tpALifeDynamicObject, false);
 	}

@@ -342,10 +342,19 @@ void CScriptGameObject::IterateInventoryBox(::luabind::functor<bool> functor, ::
 	}
 }
 
+int CScriptGameObject::TetrisBoxItemCount()
+{
+	const auto* box = smart_cast<CInventoryBox*>(&object());
+	if (!box || !g_pGameLevel || !IsGameTypeSingle() || !Level().Server)
+		return -1;
+	const auto* entity = Level().Server->ID_to_entity(box->ID());
+	return entity ? static_cast<int>(entity->children.size()) : -1;
+}
+
 int CScriptGameObject::TetrisBackpackItemCount()
 {
-	const auto* backpack = smart_cast<CBackpack*>(&object());
-	if (!backpack || !backpack->IsTetrisBackpack())
+	const auto* backpack = smart_cast<CContainerItem*>(&object());
+	if (!backpack || !backpack->SupportsContents())
 		return -1;
 
 	if (!g_pGameLevel || !IsGameTypeSingle() || !Level().Server)
@@ -418,8 +427,8 @@ static bool tetris_pack_accessible(CGameObject& object, CActor& actor)
 	auto* current = &object;
 	while (current)
 	{
-		const auto* pack = smart_cast<CBackpack*>(current);
-		if (!pack || !pack->IsTetrisBackpack() || !visited.insert(current->ID()).second)
+		const auto* pack = smart_cast<CContainerItem*>(current);
+		if (!pack || !pack->SupportsContents() || !visited.insert(current->ID()).second)
 			return false;
 		auto* parent = smart_cast<CGameObject*>(current->H_Parent());
 		if (parent == &actor)
@@ -427,6 +436,14 @@ static bool tetris_pack_accessible(CGameObject& object, CActor& actor)
 		current = parent;
 	}
 	return false;
+}
+
+static bool tetris_endpoint_accessible(CGameObject& object, CActor& actor)
+{
+	if (const auto* box = smart_cast<CInventoryBox*>(&object))
+		return !box->closed() && box->can_take() && !box->getDestroy() &&
+			box->Position().distance_to_sqr(actor.Position()) <= 16.f;
+	return tetris_pack_accessible(object, actor);
 }
 
 static bool tetris_transfer(CGameObject* from, CGameObject* to, CInventoryItem* inventory_item,
@@ -445,8 +462,12 @@ static bool tetris_transfer(CGameObject* from, CGameObject* to, CInventoryItem* 
 
 	const auto* from_pack = smart_cast<CContainerItem*>(from);
 	const auto* to_pack = smart_cast<CContainerItem*>(to);
+	const auto* from_box = smart_cast<CInventoryBox*>(from);
+	const auto* to_box = smart_cast<CInventoryBox*>(to);
 	if ((from_pack && !from_pack->HasContainerChild(child.ID())) ||
 		(to_pack && to_pack->HasContainerChild(child.ID())) ||
+		(from_box && !from_box->HasGridTransferItem(child.ID())) ||
+		(to_box && to_box->HasGridTransferItem(child.ID())) ||
 		!tetris_validate_subtree(*server, *item_entity, to->ID()))
 		return false;
 
@@ -499,7 +520,8 @@ static bool tetris_transfer(CGameObject* from, CGameObject* to, CInventoryItem* 
 
 bool CScriptGameObject::TetrisBackpackMove(CScriptGameObject* item, bool into_backpack)
 {
-	if (!into_backpack || !item || !strstr(Core.Params, "-dbg") || TetrisBackpackItemCount() < 0)
+	if (!into_backpack || !item || !strstr(Core.Params, "-dbg") ||
+		(TetrisBackpackItemCount() < 0 && TetrisBoxItemCount() < 0))
 		return false;
 
 	auto* actor = Actor();
@@ -507,28 +529,29 @@ bool CScriptGameObject::TetrisBackpackMove(CScriptGameObject* item, bool into_ba
 	auto& child = item->object();
 	auto* inventory_item = smart_cast<CInventoryItem*>(&child);
 	auto* source = smart_cast<CGameObject*>(child.H_Parent());
-	const auto* child_pack = smart_cast<CBackpack*>(&child);
+	const auto* child_pack = smart_cast<CContainerItem*>(&child);
 	if (!actor || !actor->g_Alive() || !inventory_item || &child == &destination ||
-		(child_pack && !child_pack->IsTetrisBackpack()) ||
+		(child_pack && !child_pack->SupportsContents()) ||
 		inventory_item->IsQuestItem() || !inventory_item->CanTake() || child.getDestroy() ||
-		!source || !tetris_pack_accessible(destination, *actor))
+		!source || !tetris_endpoint_accessible(destination, *actor))
 		return false;
 	if (source == actor ? inventory_item->m_pInventory != &actor->inventory() :
-		!tetris_pack_accessible(*source, *actor))
+		!tetris_endpoint_accessible(*source, *actor))
 		return false;
 	return tetris_transfer(source, &destination, inventory_item);
 }
 
 bool CScriptGameObject::TetrisBackpackEquip(CScriptGameObject* item, u16 slot, bool belt)
 {
-	if (!item || !strstr(Core.Params, "-dbg") || TetrisBackpackItemCount() < 0)
+	if (!item || !strstr(Core.Params, "-dbg") ||
+		(TetrisBackpackItemCount() < 0 && TetrisBoxItemCount() < 0))
 		return false;
 	auto* actor = Actor();
 	auto& source = object();
 	auto& child = item->object();
 	auto* inventory_item = smart_cast<CInventoryItem*>(&child);
 	if (!actor || !actor->g_Alive() || !inventory_item || child.getDestroy() ||
-		child.H_Parent() != &source || !tetris_pack_accessible(source, *actor) ||
+		child.H_Parent() != &source || !tetris_endpoint_accessible(source, *actor) ||
 		!actor->inventory().CanTakeItem(inventory_item))
 		return false;
 
@@ -587,7 +610,7 @@ bool CScriptGameObject::TetrisBackpackDrop(CScriptGameObject* item)
 	if (!item || !strstr(Core.Params, "-dbg") || TetrisBackpackItemCount() < 0)
 		return false;
 	auto* actor = Actor();
-	auto* backpack = smart_cast<CBackpack*>(&object());
+	auto* backpack = smart_cast<CContainerItem*>(&object());
 	auto& child = item->object();
 	auto* inventory_item = smart_cast<CInventoryItem*>(&child);
 	if (!actor || !actor->g_Alive() || !tetris_pack_accessible(*backpack, *actor) ||

@@ -57,7 +57,7 @@ struct OwnershipEdge
 
 bool is_backpack(const CSE_Abstract& entity)
 {
-	return xr_strcmp(entity.s_name.c_str(), "itm_backpack") == 0;
+	return CContainerItem::IsContainerEntity(entity);
 }
 
 // Capture the server projection before Perform_destroy clears the parent links.

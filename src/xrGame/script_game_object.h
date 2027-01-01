@@ -472,6 +472,7 @@ public:
 	void IterateBelt(::luabind::functor<bool> functor, ::luabind::object object);
 	void IterateInventoryBox(::luabind::functor<bool> functor, ::luabind::object object);
 	int TetrisBackpackItemCount();
+	int TetrisBoxItemCount();
 	bool TetrisBackpackMove(CScriptGameObject* item, bool into_backpack);
 	CScriptGameObject* TetrisBackpackFirstItem();
 	void TetrisBackpackIterate(::luabind::functor<bool> callback, ::luabind::object context);
