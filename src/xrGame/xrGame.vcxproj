@@ -582,6 +582,7 @@
     <ClInclude Include="bodycam_viewmodel_profile.h" />
     <ClInclude Include="ActorAnimation.h" />
     <ClInclude Include="ActorBackpack.h" />
+    <ClInclude Include="ContainerItem.h" />
     <ClInclude Include="ActorCondition.h" />
     <ClInclude Include="ActorEffector.h" />
     <ClInclude Include="ActorHelmet.h" />
@@ -1351,6 +1352,7 @@
     <ClInclude Include="interactive_motion.h" />
     <ClInclude Include="Inventory.h" />
     <ClInclude Include="InventoryBox.h" />
+    <ClInclude Include="InventoryBoxGrid.h" />
     <ClInclude Include="InventoryOwner.h" />
     <ClInclude Include="inventory_item.h" />
     <ClInclude Include="inventory_item_impl.h" />
@@ -2313,6 +2315,7 @@
     </ClCompile>
     <ClCompile Include="ActorAnimation.cpp" />
     <ClCompile Include="ActorBackpack.cpp" />
+    <ClCompile Include="ContainerItem.cpp" />
     <ClCompile Include="ActorCameras.cpp" />
     <ClCompile Include="bodycam_camera.cpp" />
     <ClCompile Include="bodycam_camera_rig.cpp">

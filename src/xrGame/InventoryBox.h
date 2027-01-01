@@ -1,6 +1,7 @@
 #pragma once
 #include "inventory_space.h"
 #include "GameObject.h"
+#include "InventoryBoxGrid.h"
 #include "script_export_space.h"
 
 class CInventoryBox : public CGameObject
@@ -14,6 +15,8 @@ protected:
 	bool m_in_use;
 	bool m_can_take;
 	bool m_closed;
+	bool m_grid_stash = false;
+	InventoryBoxGrid m_grid;
 
 public:
 	CInventoryBox();
@@ -24,6 +27,9 @@ public:
 	virtual void net_Destroy();
 	virtual void net_Relcase(CObject* O);
 	void AddAvailableItems(TIItemContainer& items_container) const;
+	bool IsGridStash() const { return m_grid_stash; }
+	static bool GridDiagnosticsEnabled();
+	bool PlaceGridItem(PIItem item, Ivector2& position, bool exact);
 	IC bool IsEmpty() const { return m_items.empty(); }
 	virtual void UpdateCL();
 
@@ -40,6 +46,7 @@ public:
 	virtual CGameObject* cast_game_object() { return this; }
 
 protected:
+	void NotifyItemAdded(PIItem item);
 	void SE_update_status();
 
 	DECLARE_SCRIPT_REGISTER_FUNCTION

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "UIActorMenu.h"
+#include "../InventoryBox.h"
 #include "UIXmlInit.h"
 #include "xrUIXmlParser.h"
 #include "UICharacterInfo.h"
@@ -26,6 +27,9 @@
 
 CUIActorMenu::CUIActorMenu()
 {
+	if (CInventoryBox::GridDiagnosticsEnabled())
+		Msg("* [Grid box] Diagnostics enabled (grid POC v2)");
+
 	m_currMenuMode = mmUndefined;
 	m_trade_partner_inventory_state = 0;
 	m_cached_inventory_owner = NULL;
@@ -350,7 +354,7 @@ void CUIActorMenu::Construct()
 
 void CUIActorMenu::BindDragDropListEvents(CUIDragDropListEx* lst)
 {
-	lst->m_f_item_drop = CUIDragDropListEx::DRAG_CELL_EVENT(this, &CUIActorMenu::OnItemDrop);
+	lst->m_f_item_drop = CUIDragDropListEx::DRAG_CELL_EVENT(this, &CUIActorMenu::OnInventoryListDrop);
 	lst->m_f_item_start_drag = CUIDragDropListEx::DRAG_CELL_EVENT(this, &CUIActorMenu::OnItemStartDrag);
 	lst->m_f_item_db_click = CUIDragDropListEx::DRAG_CELL_EVENT(this, &CUIActorMenu::OnItemDbClick);
 	lst->m_f_item_selected = CUIDragDropListEx::DRAG_CELL_EVENT(this, &CUIActorMenu::OnItemSelected);

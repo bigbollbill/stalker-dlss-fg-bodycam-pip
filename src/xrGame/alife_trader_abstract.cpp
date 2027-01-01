@@ -156,50 +156,61 @@ void add_online_impl(CSE_ALifeDynamicObject* object, const bool& update_registri
 	clientID.set(
 		object->alife().server().GetServerClient() ? object->alife().server().GetServerClient()->ID.value() : 0);
 
-	ALife::OBJECT_IT I = object->children.begin();
-	ALife::OBJECT_IT E = object->children.end();
-	for (; I != E; ++I)
+	xr_vector<CSE_ALifeDynamicObject*> parents;
+	xr_set<ALife::_OBJECT_ID> spawned;
+	parents.push_back(object);
+	spawned.insert(object->ID);
+	for (size_t i = 0; i < parents.size(); ++i)
 	{
-		//Alundaio:
-		if (*I == ai().alife().graph().actor()->ID)
-			continue;
-		//-Alundaio
+		auto* parent = parents[i];
+		ALife::OBJECT_IT I = parent->children.begin();
+		ALife::OBJECT_IT E = parent->children.end();
+		for (; I != E; ++I)
+		{
+			//Alundaio:
+			if (*I == ai().alife().graph().actor()->ID || !spawned.insert(*I).second)
+				continue;
+			//-Alundaio
 
-		CSE_ALifeDynamicObject* l_tpALifeDynamicObject = ai().alife().objects().object(*I);
-		if (!l_tpALifeDynamicObject)
-			continue;
+			CSE_ALifeDynamicObject* l_tpALifeDynamicObject = ai().alife().objects().object(*I);
+			if (!l_tpALifeDynamicObject || l_tpALifeDynamicObject->ID_Parent != parent->ID)
+				continue;
 
-		CSE_ALifeInventoryItem* l_tpALifeInventoryItem = smart_cast<CSE_ALifeInventoryItem*>(l_tpALifeDynamicObject);
-		if (!l_tpALifeInventoryItem)
-			continue;
+			CSE_ALifeInventoryItem* l_tpALifeInventoryItem = smart_cast<CSE_ALifeInventoryItem*>(l_tpALifeDynamicObject);
+			if (!l_tpALifeInventoryItem)
+				continue;
 
-		//R_ASSERT2				(l_tpALifeInventoryItem,"Non inventory item object has parent?!");
+			//R_ASSERT2				(l_tpALifeInventoryItem,"Non inventory item object has parent?!");
 
-		l_tpALifeInventoryItem->base()->s_flags.bit_or(M_SPAWN_UPDATE);
-		CSE_Abstract* l_tpAbstract = smart_cast<CSE_Abstract*>(l_tpALifeInventoryItem);
-		object->alife().server().entity_Destroy(l_tpAbstract);
+			l_tpALifeInventoryItem->base()->s_flags.bit_or(M_SPAWN_UPDATE);
+			CSE_Abstract* l_tpAbstract = smart_cast<CSE_Abstract*>(l_tpALifeInventoryItem);
+			object->alife().server().entity_Destroy(l_tpAbstract);
 
 #ifdef DEBUG
-		//		if (psAI_Flags.test(aiALife))
-//			Msg					("[LSS] Spawning item [%s][%s][%d]",l_tpALifeInventoryItem->base()->name_replace(),*l_tpALifeInventoryItem->base()->s_name,l_tpALifeDynamicObject->ID);
-		Msg						(
-			"[LSS][%d] Going online [%d][%s][%d] with parent [%d][%s] on '%s'",
-			Device.dwFrame,
-			Device.dwTimeGlobal,
-			l_tpALifeInventoryItem->base()->name_replace(),
-			l_tpALifeInventoryItem->base()->ID,
-			object->ID,
-			object->name_replace(),
-			"*SERVER*"
-		);
+			//		if (psAI_Flags.test(aiALife))
+	//			Msg					("[LSS] Spawning item [%s][%s][%d]",l_tpALifeInventoryItem->base()->name_replace(),*l_tpALifeInventoryItem->base()->s_name,l_tpALifeDynamicObject->ID);
+			Msg						(
+				"[LSS][%d] Going online [%d][%s][%d] with parent [%d][%s] on '%s'",
+				Device.dwFrame,
+				Device.dwTimeGlobal,
+				l_tpALifeInventoryItem->base()->name_replace(),
+				l_tpALifeInventoryItem->base()->ID,
+				parent->ID,
+				parent->name_replace(),
+				"*SERVER*"
+			);
 #endif
 
-		//		R_ASSERT3								(ai().level_graph().valid_vertex_id(l_tpALifeDynamicObject->m_tNodeID),"Invalid vertex for object ",l_tpALifeInventoryItem->name_replace());
-		l_tpALifeDynamicObject->o_Position = object->o_Position;
-		l_tpALifeDynamicObject->m_tNodeID = object->m_tNodeID;
-		object->alife().server().Process_spawn(tNetPacket, clientID,FALSE, l_tpALifeInventoryItem->base());
-		l_tpALifeDynamicObject->s_flags.bit_and(u16(-1) ^ M_SPAWN_UPDATE);
-		l_tpALifeDynamicObject->m_bOnline = true;
+			//		R_ASSERT3								(ai().level_graph().valid_vertex_id(l_tpALifeDynamicObject->m_tNodeID),"Invalid vertex for object ",l_tpALifeInventoryItem->name_replace());
+			l_tpALifeDynamicObject->o_Position = parent->o_Position;
+			l_tpALifeDynamicObject->m_tNodeID = parent->m_tNodeID;
+			object->alife().server().Process_spawn(tNetPacket, clientID,FALSE, l_tpALifeInventoryItem->base());
+			l_tpALifeDynamicObject->s_flags.bit_and(u16(-1) ^ M_SPAWN_UPDATE);
+			l_tpALifeDynamicObject->m_bOnline = true;
+			if (xr_strcmp(l_tpALifeDynamicObject->s_name.c_str(), "itm_backpack") == 0 &&
+				!l_tpALifeDynamicObject->children.empty())
+				parents.push_back(l_tpALifeDynamicObject);
+		}
 	}
 
 	if (!update_registries)

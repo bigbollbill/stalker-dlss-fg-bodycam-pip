@@ -49,8 +49,61 @@ bool move_item_check(PIItem itm, CInventoryOwner* from, CInventoryOwner* to, boo
 
 // -------------------------------------------------------------------------------------------------
 
+bool CUIActorMenu::IsGridBoxOpen() const
+{
+	return m_currMenuMode == mmDeadBodySearch && m_pInvBox && m_pInvBox->IsGridStash();
+}
+
+bool CUIActorMenu::OnInventoryListDrop(CUICellItem* item)
+{
+	if (!IsGridBoxOpen() || CUIDragDropListEx::m_drag_item->BackList() != m_pDeadBodyBagList)
+		return OnItemDrop(item);
+
+	InfoCurItem(nullptr);
+	if (AllowItemDrops(GetListType(item->OwnerList()), iDeadBodyBag))
+		ToDeadBodyBag(item, true);
+	return true;
+}
+
+bool FindItemInList(CUIDragDropListEx* list, PIItem item, CUICellItem*& cell);
+
+void CUIActorMenu::OnGridBoxItemAdded(PIItem item)
+{
+	CUICellItem* cell = nullptr;
+	if (!FindItemInList(m_pDeadBodyBagList, item, cell))
+		AddGridBoxCell(item);
+	UpdateDeadBodyBag();
+}
+
+void CUIActorMenu::AddGridBoxCell(PIItem item)
+{
+	Ivector2 position;
+	if (m_pInvBox->PlaceGridItem(item, position, false))
+		m_pDeadBodyBagList->SetItem(create_cell_item(item), position);
+}
+
+void CUIActorMenu::RefreshGridBox()
+{
+	SetCurrentItem(nullptr);
+	m_pDeadBodyBagList->ClearAll(true);
+	TIItemContainer items;
+	m_pInvBox->AddAvailableItems(items);
+	for (auto* item : items)
+		AddGridBoxCell(item);
+	if (CInventoryBox::GridDiagnosticsEnabled())
+		Msg("* [Grid box] Refresh box=%d contents=%zu visible=%u",
+			m_pInvBox->ID(), items.size(), m_pDeadBodyBagList->ItemsCount());
+	UpdateDeadBodyBag();
+}
+
 void CUIActorMenu::FilterDeadBodyList(int mode)
 {
+	if (IsGridBoxOpen())
+	{
+		RefreshGridBox();
+		return;
+	}
+
 	m_pDeadBodyBagList->ClearAll(true);
 
 	TIItemContainer items_list;
@@ -99,6 +152,32 @@ void CUIActorMenu::FilterDeadBodyList(int mode)
 	UpdateDeadBodyBag();
 }
 
+void CUIActorMenu::InitGridBoxPane()
+{
+	auto* list = m_pDeadBodyBagList;
+	m_grid_box_original_capacity = list->CellsCapacity();
+	m_grid_box_auto_grow = list->IsAutoGrow();
+	m_grid_box_grouping = list->IsGrouping();
+	m_grid_box_vertical = list->GetVerticalPlacement();
+	m_grid_box_original_color = list->back_color;
+	list->SetAutoGrow(false);
+	list->SetGrouping(false);
+	list->SetVerticalPlacement(false);
+	list->SetStartCellsCapacity(Ivector2().set(InventoryBoxGrid::columns, InventoryBoxGrid::rows));
+	list->back_color = 0xFFFFFFFF;
+	const bool has_texture = FS.exist("$game_textures$", "ui\\ui_grid_test_box.dds") != nullptr;
+	list->SetCellTexture(has_texture ? "ui\\ui_grid_test_box" : nullptr);
+	if (CInventoryBox::GridDiagnosticsEnabled())
+	{
+		const auto capacity = list->CellsCapacity();
+		Msg("* [Grid box] Pane box=%d size=%dx%d stock=%dx%d grouping=%d autogrow=%d custom_texture=%d",
+			m_pInvBox->ID(), capacity.x, capacity.y, m_grid_box_original_capacity.x,
+			m_grid_box_original_capacity.y, list->IsGrouping(), list->IsAutoGrow(), has_texture);
+	}
+	m_pInvBox->set_in_use(true);
+	RefreshGridBox();
+}
+
 void CUIActorMenu::InitDeadBodySearchMode()
 {
 	m_pDeadBodyBagList->Show(true);
@@ -118,6 +197,17 @@ void CUIActorMenu::InitDeadBodySearchMode()
 	}
 
 	InitInventoryContents(m_pInventoryBagList);
+
+	const bool grid_box = IsGridBoxOpen();
+	if (m_pInvBox && CInventoryBox::GridDiagnosticsEnabled())
+		Msg("* [Grid box] Opening %s (id %u), grid mode %s",
+			m_pInvBox->cNameSect().c_str(), static_cast<unsigned>(m_pInvBox->ID()), grid_box ? "on" : "off");
+
+	if (grid_box)
+	{
+		InitGridBoxPane();
+		return;
+	}
 
 	TIItemContainer items_list;
 	if (m_pPartnerInvOwner)
@@ -178,26 +268,65 @@ void CUIActorMenu::DeInitDeadBodySearchMode()
 
 	if (m_pInvBox)
 	{
+		if (m_pInvBox->IsGridStash())
+		{
+			if (CInventoryBox::GridDiagnosticsEnabled())
+				Msg("* [Grid box] Closing box=%d visible=%u", m_pInvBox->ID(), m_pDeadBodyBagList->ItemsCount());
+			m_pDeadBodyBagList->ClearAll(true);
+			m_pDeadBodyBagList->SetStartCellsCapacity(m_grid_box_original_capacity);
+			m_pDeadBodyBagList->SetAutoGrow(m_grid_box_auto_grow);
+			m_pDeadBodyBagList->SetGrouping(m_grid_box_grouping);
+			m_pDeadBodyBagList->SetVerticalPlacement(m_grid_box_vertical);
+			m_pDeadBodyBagList->back_color = m_grid_box_original_color;
+			m_pDeadBodyBagList->SetCellTexture(nullptr);
+		}
 		m_pInvBox->set_in_use(false);
 	}
 }
 
+bool CUIActorMenu::MoveToGridBox(CUICellItem* cell, bool use_cursor_position)
+{
+	auto* item = static_cast<PIItem>(cell->m_pData);
+	if (!m_pInvBox->can_take() || item->IsQuestItem())
+	{
+		if (CInventoryBox::GridDiagnosticsEnabled())
+			Msg("* [Grid box] Transfer denied box=%d item=%d reason=%s", m_pInvBox->ID(),
+				item->object_id(), item->IsQuestItem() ? "quest item" : "box access disabled");
+		return false;
+	}
+
+	auto* source = cell->OwnerList();
+	Ivector2 position;
+	if (use_cursor_position)
+		position = m_pDeadBodyBagList->PickCell(source->GetDragItemPosition());
+	if (!m_pInvBox->PlaceGridItem(item, position, use_cursor_position))
+		return false;
+
+	const bool reposition = source == m_pDeadBodyBagList;
+	m_pDeadBodyBagList->SetItem(source->RemoveItem(cell, reposition), position);
+	if (CInventoryBox::GridDiagnosticsEnabled())
+		Msg("* [Grid box] Drop box=%d item=%d cell=(%d,%d) action=%s",
+			m_pInvBox->ID(), item->object_id(), position.x, position.y,
+			reposition ? "reposition" : "transfer in");
+	if (!reposition)
+		move_item_from_to(m_pActorInvOwner->object_id(), m_pInvBox->ID(), item->object_id());
+	UpdateDeadBodyBag();
+	return true;
+}
+
 bool CUIActorMenu::ToDeadBodyBag(CUICellItem* itm, bool b_use_cursor_pos)
 {
+	if (IsGridBoxOpen())
+		return MoveToGridBox(itm, b_use_cursor_pos);
+
 	if (m_pPartnerInvOwner)
 	{
 		if (!m_pPartnerInvOwner->deadbody_can_take_status())
-		{
 			return false;
-		}
 	}
-	else // box
-	{
-		if (!m_pInvBox->can_take())
-		{
-			return false;
-		}
-	}
+	else if (!m_pInvBox->can_take())
+		return false;
+
 	PIItem quest_item = (PIItem)itm->m_pData;
 	if (quest_item->IsQuestItem())
 		return false;
@@ -242,7 +371,7 @@ void CUIActorMenu::UpdateDeadBodyBag()
 	LPCSTR kg_str = CStringTable().translate("st_kg").c_str();
 	float total = 0.f;
 
-	if (xr_strcmp(m_sort_kinds[current_sort_mode()], "s_all"))
+	if (IsGridBoxOpen() || xr_strcmp(m_sort_kinds[current_sort_mode()], "s_all"))
 	{
 		TIItemContainer items_list;
 
@@ -308,6 +437,16 @@ void CUIActorMenu::TakeAllFromPartner(CUIWindow* w, void* d)
 void CUIActorMenu::TakeAllFromInventoryBox()
 {
 	u16 actor_id = m_pActorInvOwner->object_id();
+	if (IsGridBoxOpen())
+	{
+		TIItemContainer items;
+		m_pInvBox->AddAvailableItems(items);
+		for (auto* item : items)
+			move_item_from_to(m_pInvBox->ID(), actor_id, item->object_id());
+		m_pDeadBodyBagList->ClearAll(true);
+		UpdateDeadBodyBag();
+		return;
+	}
 
 	u32 const cnt = m_pDeadBodyBagList->ItemsCount();
 	for (u32 i = 0; i < cnt; ++i)
@@ -359,6 +498,8 @@ void CUIActorMenu::PutAllToPartner(CUIWindow* w, void* d)
 void CUIActorMenu::PutAllToInventoryBox()
 {
 	u16 actor_id = m_pActorInvOwner->object_id();
+	if (IsGridBoxOpen() && !m_pInvBox->can_take())
+		return;
 
 	u32 const cnt = m_pInventoryBagList->ItemsCount();
 	for (u32 i = 0; i < cnt; ++i)
@@ -368,11 +509,17 @@ void CUIActorMenu::PutAllToInventoryBox()
 		{
 			PIItem j_item = (PIItem)(ci->Child(j)->m_pData);
 			if (j_item->IsQuestItem()) continue;
+			Ivector2 position;
+			if (IsGridBoxOpen() && !m_pInvBox->PlaceGridItem(j_item, position, false))
+				continue;
 			move_item_from_to(actor_id, m_pInvBox->ID(), j_item->object_id());
 		}
 
 		PIItem item = (PIItem)(ci->m_pData);
 		if (item->IsQuestItem()) continue;
+		Ivector2 position;
+		if (IsGridBoxOpen() && !m_pInvBox->PlaceGridItem(item, position, false))
+			continue;
 		move_item_from_to(actor_id, m_pInvBox->ID(), item->object_id());
 	}
 

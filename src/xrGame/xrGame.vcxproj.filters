@@ -6127,6 +6127,9 @@
     <ClInclude Include="InventoryBox.h">
       <Filter>Core\Client\Objects\inventory_box</Filter>
     </ClInclude>
+    <ClInclude Include="InventoryBoxGrid.h">
+      <Filter>Core\Client\Objects\inventory_box</Filter>
+    </ClInclude>
     <ClInclude Include="ParticlesObject.h">
       <Filter>Core\Client\Particles</Filter>
     </ClInclude>

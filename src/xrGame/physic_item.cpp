@@ -8,6 +8,8 @@
 
 #include "stdafx.h"
 #include "physic_item.h"
+#include "Actor.h"
+#include "ContainerItem.h"
 #include "../xrphysics/physicsshell.h"
 #include "xrserver_objects.h"
 #include "../Include/xrRender/RenderVisual.h"
@@ -123,6 +125,16 @@ void CPhysicItem::activate_physic_shell()
 	CObject* object = smart_cast<CObject*>(H_Parent());
 	R_ASSERT(object);
 	XFORM().set(object->XFORM());
+	if (const auto* container = smart_cast<CContainerItem*>(object))
+	{
+		if (auto* actor = container->CarryingActor())
+		{
+			// The carried container's world transform can still be at its last drop.
+			XFORM().set(actor->XFORM());
+			actor->Center(XFORM().c);
+			XFORM().c.mad(XFORM().k, 0.35f);
+		}
+	}
 	inherited::activate_physic_shell();
 	IKinematics* K = smart_cast<IKinematics*>(Visual());
 	if (K)

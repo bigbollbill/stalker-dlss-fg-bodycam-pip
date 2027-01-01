@@ -3,6 +3,13 @@
 #include "xrserver_objects.h"
 #include "xrserver_objects_alife_monsters.h"
 #include "xrServer_svclient_validation.h"
+#include "ContainerItem.h"
+#include "Actor.h"
+#include "level.h"
+#include "ActorBackpack.h"
+#include "ai_space.h"
+#include "script_engine.h"
+#include "script_game_object.h"
 
 void ReplaceOwnershipHeader(NET_Packet& P)
 {
@@ -76,7 +83,36 @@ void xrServer::Process_event_ownership(NET_Packet& P, ClientID sender, u32 time,
 		return;
 	};
 
+	bool equip_instead = false;
 	// Game allows ownership of entity
+	if (game->Type() == eGameIDSingle && strstr(Core.Params, "-dbg") &&
+		smart_cast<CSE_ALifeCreatureActor*>(e_parent))
+	{
+		auto* actor = smart_cast<CActor*>(Level().Objects.net_Find(id_parent));
+		auto* item = smart_cast<CGameObject*>(Level().Objects.net_Find(id_entity));
+		if (actor && item && !TetrisCanAcquireItem(*actor, *item))
+		{
+			Msg("! [Tetris inventory] Pickup refused without an equipped backpack: %u", id_entity);
+			return;
+		}
+		auto* inventory_item = smart_cast<CInventoryItem*>(item);
+		if (actor && inventory_item)
+		{
+			auto* pack = smart_cast<CBackpack*>(actor->inventory().ItemFromSlot(BACKPACK_SLOT));
+			luabind::functor<bool> fits;
+			if (pack && pack->IsTetrisBackpack() &&
+				ai().script_engine().functor("z_tetris_backpack_inventory.can_acquire", fits) &&
+				!fits(pack->lua_game_object(), item->lua_game_object()))
+			{
+				equip_instead = P.r_eof() && TetrisPickupSlot(*actor, *inventory_item) != NO_ACTIVE_SLOT;
+				if (!equip_instead)
+				{
+					Msg("! [Tetris inventory] Pickup refused: no backpack space for %u", id_entity);
+					return;
+				}
+			}
+		}
+	}
 	if (game->OnTouch(id_parent, id_entity, bForced))
 	{
 		// Perform migration if needed
@@ -90,6 +126,8 @@ void xrServer::Process_event_ownership(NET_Packet& P, ClientID sender, u32 time,
 		{
 			ReplaceOwnershipHeader(P);
 		}
+		if (equip_instead)
+			P.w_u32(TetrisSlotPickupMarker);
 		// Signal to everyone (including sender)
 		SendBroadcast(BroadcastCID, P, MODE);
 	}

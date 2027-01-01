@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "actor.h"
+#include "ActorBackpack.h"
 #include "customdetector.h"
 #include "weapon.h"
 #include "artefact.h"
@@ -54,7 +55,13 @@ void CActor::OnEvent(NET_Packet& P, u16 type)
 				break;
 			}
 
-			if (inventory().CanTakeItem(smart_cast<CInventoryItem*>(_GO)))
+			auto* item = smart_cast<CInventoryItem*>(_GO);
+			const auto payload = P.r_tell();
+			const bool equip_instead = item && IsGameTypeSingle() && strstr(Core.Params, "-dbg") &&
+				P.r_avail() == sizeof(u32) && P.r_u32() == TetrisSlotPickupMarker;
+			P.r_seek(payload);
+			const u16 pickup_slot = equip_instead ? TetrisPickupSlot(*this, *item) : NO_ACTIVE_SLOT;
+			if (inventory().CanTakeItem(item) && (!equip_instead || pickup_slot != NO_ACTIVE_SLOT))
 			{
 				Obj->H_SetParent(smart_cast<CObject*>(this));
 
@@ -64,7 +71,21 @@ void CActor::OnEvent(NET_Packet& P, u16 type)
 				Msg("--- Actor [%d][%s]  %s  [%d][%s]", ID(), Name(), act, _GO->ID(), _GO->cNameSect().c_str());
 #endif // MP_LOGGING
 
+				if (equip_instead)
+				{
+					item->m_ItemCurrPlace.type = eItemPlaceSlot;
+					item->m_ItemCurrPlace.slot_id = pickup_slot;
+					Msg("* [Tetris inventory] Picked up item %u directly into slot %u", id, pickup_slot);
+				}
 				inventory().Take(_GO, false, true);
+				if (IsGameTypeSingle() && strstr(Core.Params, "-dbg") &&
+					!inventory().ItemFromSlot(BACKPACK_SLOT))
+				{
+					auto* backpack = smart_cast<CBackpack*>(_GO);
+					if (backpack && backpack->IsTetrisBackpack() &&
+						inventory().CanPutInSlot(backpack, BACKPACK_SLOT))
+						inventory().Slot(BACKPACK_SLOT, backpack, true, false);
+				}
 
 				SelectBestWeapon(Obj);
 			}
@@ -150,6 +171,11 @@ void CActor::OnEvent(NET_Packet& P, u16 type)
 					MovePacket.w_u16(id);
 					MovePacket.w_vec3(dropPosition);
 					u_EventSend(MovePacket);*/
+				}
+				if (!just_before_destroy && type == GE_OWNERSHIP_REJECT)
+				{
+					if (auto* backpack = smart_cast<CBackpack*>(GO))
+						backpack->SyncDroppedLocation();
 				}
 			}
 
@@ -248,6 +274,10 @@ void CActor::OnEvent(NET_Packet& P, u16 type)
 				inventory().Belt(iitem);
 				break; //2
 			case GEG_PLAYER_ITEM2RUCK:
+				if (IsGameTypeSingle() && strstr(Core.Params, "-dbg") &&
+					(iitem == inventory().ItemFromSlot(BACKPACK_SLOT) ||
+						!TetrisCanAcquireItem(*this, iitem->object())))
+					break;
 				inventory().Ruck(iitem);
 				break; //2
 			case GEG_PLAYER_ITEM_EAT:

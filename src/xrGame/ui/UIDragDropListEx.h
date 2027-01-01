@@ -112,6 +112,7 @@ public:
 	void SetCellSize(const Ivector2 new_sz);
 	const Ivector2& CellsSpacing();
 	void SetCellsSpacing(const Ivector2& new_sz);
+	void SetCellTexture(LPCSTR texture);
 	void SetCellsVertAlignment(xr_string alignment);
 	void SetCellsHorizAlignment(xr_string alignment);
 
@@ -205,6 +206,7 @@ protected:
 
 	IC const Ivector2& CellsCapacity() { return m_cellsCapacity; };
 	void SetCellsCapacity(const Ivector2& c);
+	void SetCellTexture(LPCSTR texture);
 	IC const Ivector2& CellSize() { return m_cellSize; };
 	void SetCellSize(const Ivector2& new_sz);
 	IC const Ivector2& CellsSpacing() { return m_cellSpacing; };

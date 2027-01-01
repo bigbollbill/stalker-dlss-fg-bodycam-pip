@@ -88,6 +88,12 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
 	case GE_TRADE_BUY:
 	case GE_OWNERSHIP_TAKE:
 		{
+			if (game->Type() == eGameIDSingle && receiver &&
+				xr_strcmp(receiver->s_name.c_str(), "itm_backpack") == 0)
+			{
+				Msg("! [Tetris inventory] Use the test move command for backpack %u", destination);
+				break;
+			}
 			Process_event_ownership(P, sender, timestamp, destination);
 #ifdef DEBUG
 			VERIFY(verify_entities());
@@ -106,7 +112,30 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
 	case GE_OWNERSHIP_REJECT:
 	case GE_LAUNCH_ROCKET:
 		{
-			Process_event_reject(P, sender, timestamp, destination, P.r_u16());
+			const u16 item_id = P.r_u16();
+			const auto* item = ID_to_entity(item_id);
+			if (type != GE_LAUNCH_ROCKET && game->Type() == eGameIDSingle && item &&
+				!item->children.empty() && xr_strcmp(item->s_name.c_str(), "itm_backpack") == 0)
+			{
+				const auto payload_pos = P.r_tell();
+				const bool destroying = !P.r_eof() && P.r_u8() != 0;
+				P.r_seek(payload_pos);
+				const CSE_Abstract* owner = receiver;
+				xr_set<u16> visited;
+				while (owner && xr_strcmp(owner->s_name.c_str(), "itm_backpack") == 0 &&
+					visited.insert(owner->ID).second)
+					owner = ID_to_entity(owner->ID_Parent);
+				const bool actor_drop = owner && smart_cast<const CSE_ALifeCreatureActor*>(owner);
+				if (!strstr(Core.Params, "-dbg") || type != GE_OWNERSHIP_REJECT || destroying ||
+					!actor_drop || item->ID_Parent != destination)
+				{
+					Msg("! [Tetris inventory] Rejected non-drop release of loaded backpack %u", item_id);
+					break;
+				}
+				Msg("* [Tetris inventory] Dropping loaded backpack %u with %u direct children",
+					item_id, static_cast<unsigned>(item->children.size()));
+			}
+			Process_event_reject(P, sender, timestamp, destination, item_id);
 #ifdef DEBUG
 			VERIFY(verify_entities());
 #endif

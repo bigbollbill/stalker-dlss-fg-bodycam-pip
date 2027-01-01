@@ -200,6 +200,7 @@ public:
 	CInventoryOwner* GetPartner() { return m_pPartnerInvOwner; };
 	void SetInvBox(CInventoryBox* box);
 	CInventoryBox* GetInvBox() { return m_pInvBox; };
+	void OnGridBoxItemAdded(PIItem item);
 
 	virtual CUIWindow* ui_cast_window() { return this; }
 
@@ -250,6 +251,7 @@ protected:
 	bool AllowItemDrops(EDDListType from, EDDListType to);
 
 	bool xr_stdcall OnItemDrop(CUICellItem* itm);
+	bool xr_stdcall OnInventoryListDrop(CUICellItem* itm);
 	bool xr_stdcall OnItemStartDrag(CUICellItem* itm);
 	bool xr_stdcall OnItemDbClick(CUICellItem* itm);
 	bool xr_stdcall OnItemSelected(CUICellItem* itm);
@@ -366,6 +368,16 @@ public:
 	void UpdateActor();
 	void UpdatePartnerBag();
 	void UpdateDeadBodyBag();
+	bool IsGridBoxOpen() const;
+	void InitGridBoxPane();
+	bool MoveToGridBox(CUICellItem* cell, bool use_cursor_position);
+	void AddGridBoxCell(PIItem item);
+	void RefreshGridBox();
+	Ivector2 m_grid_box_original_capacity{};
+	bool m_grid_box_auto_grow = false;
+	bool m_grid_box_grouping = false;
+	bool m_grid_box_vertical = false;
+	u32 m_grid_box_original_color = 0xFFFFFFFF;
 
 	void xr_stdcall OnBtnPerformTradeBuy(CUIWindow* w, void* d);
 	void xr_stdcall OnBtnPerformTradeSell(CUIWindow* w, void* d);

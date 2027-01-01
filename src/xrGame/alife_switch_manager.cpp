@@ -9,7 +9,9 @@
 #include "stdafx.h"
 #include "../xrCore/perf_slow_event.h"
 #include "alife_switch_manager.h"
+#include "alife_simulator.h"
 #include "xrServer_Objects_ALife.h"
+#include "xrServer_Objects_ALife_Items.h"
 #include "alife_graph_registry.h"
 #include "alife_object_registry.h"
 #include "alife_schedule_registry.h"
@@ -17,12 +19,15 @@
 #include "xrserver.h"
 #include "ai_space.h"
 #include "level_graph.h"
+#include "ActorBackpack.h"
 
 #ifdef DEBUG
 #	include "level.h"
 #endif // DEBUG
 
 using namespace ALife;
+
+void add_online_impl(CSE_ALifeDynamicObject* object, const bool& update_registries);
 
 struct remove_non_alife_controlled_predicate
 {
@@ -40,6 +45,120 @@ struct remove_non_alife_controlled_predicate
 		return (!object || !object->m_bALifeControl);
 	}
 };
+
+namespace
+{
+struct OwnershipEdge
+{
+	_OBJECT_ID parent_id;
+	_OBJECT_ID child_id;
+	bool below_backpack;
+};
+
+bool is_backpack(const CSE_Abstract& entity)
+{
+	return xr_strcmp(entity.s_name.c_str(), "itm_backpack") == 0;
+}
+
+// Capture the server projection before Perform_destroy clears the parent links.
+xr_vector<OwnershipEdge> capture_backpack_ownership(xrServer& server, const CSE_Abstract& root)
+{
+	xr_vector<const CSE_Abstract*> parents;
+	parents.push_back(&root);
+	xr_set<_OBJECT_ID> visited;
+	visited.insert(root.ID);
+	xr_vector<OwnershipEdge> edges;
+	bool contains_backpack = is_backpack(root);
+	xr_set<_OBJECT_ID> backpack_tree;
+	if (contains_backpack)
+		backpack_tree.insert(root.ID);
+	unsigned skipped = 0;
+	for (size_t i = 0; i < parents.size(); ++i)
+	{
+		const auto* parent = parents[i];
+		for (const auto id : parent->children)
+		{
+			const auto* child = server.game->get_entity_from_eid(id);
+			if (!child || !child->m_bALifeControl || child->ID_Parent != parent->ID ||
+				!visited.insert(id).second)
+			{
+				++skipped;
+				continue;
+			}
+
+			const bool below_backpack = backpack_tree.find(parent->ID) != backpack_tree.end();
+			edges.push_back({parent->ID, id, below_backpack});
+			parents.push_back(child);
+			const bool backpack = is_backpack(*child);
+			contains_backpack |= backpack;
+			if (below_backpack || backpack)
+				backpack_tree.insert(id);
+		}
+	}
+	if (!contains_backpack)
+		edges.clear();
+	if (contains_backpack && skipped)
+		Msg("! [Tetris inventory] ALife root=%u skipped=%u", root.ID, skipped);
+	return edges;
+}
+
+void trace_backpack_ownership(const xr_vector<OwnershipEdge>& edges, _OBJECT_ID root, const char* phase)
+{
+	if (edges.empty())
+		return;
+	Msg("* [Tetris inventory] ALife %s root=%u edges=%u",
+		phase, root, static_cast<unsigned>(edges.size()));
+	for (const auto& edge : edges)
+		Msg("* [Tetris inventory] ALife %s parent=%u child=%u", phase, edge.parent_id, edge.child_id);
+}
+
+void restore_backpack_ownership(CSE_ALifeDynamicObject& root, _OBJECT_ID root_id,
+	const xr_vector<OwnershipEdge>& edges)
+{
+	auto& alife = root.alife();
+	xr_map<_OBJECT_ID, CSE_ALifeDynamicObject*> restored;
+	restored.emplace(root_id, &root);
+	for (const auto& edge : edges)
+	{
+		auto* child = ai().alife().objects().object(edge.child_id, true);
+		if (edge.parent_id == root_id && !is_backpack(root))
+		{
+			// The stock actor/crate path restores its direct children.
+			if (child && child->ID_Parent == root.ID)
+				restored.emplace(edge.child_id, child);
+			continue;
+		}
+		if (!edge.below_backpack)
+			continue;
+		auto* item = smart_cast<CSE_ALifeInventoryItem*>(child);
+		if (!item)
+			continue;
+		child->m_bOnline = false;
+		child->ID = alife.server().PerformIDgen(edge.child_id);
+		if (!child->can_save())
+		{
+			alife.release(child);
+			continue;
+		}
+
+		child->clear_client_data();
+		const auto parent = restored.find(edge.parent_id);
+		auto* owner = parent != restored.end() ? parent->second : nullptr;
+		auto& position_source = owner ? *owner : root;
+		child->o_Position = position_source.o_Position;
+		child->m_tNodeID = position_source.m_tNodeID;
+		child->m_tGraphID = position_source.m_tGraphID;
+		alife.graph().add(child, child->m_tGraphID, false);
+		if (owner)
+			alife.graph().attach(*owner, item, child->m_tGraphID, true);
+		else
+			alife.scheduled().add(child);
+		restored.emplace(edge.child_id, child);
+		Msg("* [Tetris inventory] ALife restored old_parent=%u old_child=%u parent=%u child=%u",
+			edge.parent_id, edge.child_id, child->ID_Parent, child->ID);
+	}
+}
+}
 
 CALifeSwitchManager::~CALifeSwitchManager()
 {
@@ -69,12 +188,24 @@ void CALifeSwitchManager::add_online(CSE_ALifeDynamicObject* object, bool update
 		//R_ASSERT2(!object->used_ai_locations() || ai().level_graph().valid_vertex_id(object->m_tNodeID), make_string("Invalid vertex for object %s", object->name_replace()));
 
 		object->add_online(update_registries);
+		if (is_backpack(*object) && !object->children.empty())
+			add_online_impl(object, false);
+		if (strstr(Core.Params, "-dbg"))
+			trace_backpack_ownership(capture_backpack_ownership(server(), *object), object->ID, "after-online");
 	STOP_PROFILE
 }
 
 void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject* object, bool update_registries)
 {
 	START_PROFILE("ALife/switch/remove_online", PROF_CAT(AI))
+		SyncTetrisGroundBackpack(*object);
+		const auto original_id = object->ID;
+		xr_vector<OwnershipEdge> edges;
+		if (strstr(Core.Params, "-dbg"))
+		{
+			edges = capture_backpack_ownership(server(), *object);
+			trace_backpack_ownership(edges, original_id, "before-offline");
+		}
 		object->m_bOnline = false;
 
 		// Drop client-only children (m_bALifeControl=false, e.g. an online npc's
@@ -101,6 +232,8 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject* object, bool upd
 #endif
 
 		object->add_offline(m_saved_chidren, update_registries);
+		if (!edges.empty())
+			restore_backpack_ownership(*object, original_id, edges);
 	STOP_PROFILE
 }
 

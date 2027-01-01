@@ -10,6 +10,11 @@
 #include "uigamecustom.h"
 #include "inventory_item.h"
 
+bool CInventoryBox::GridDiagnosticsEnabled()
+{
+	return strstr(Core.Params, "-dbg") != nullptr;
+}
+
 CInventoryBox::CInventoryBox()
 {
 	m_in_use = false;
@@ -41,14 +46,10 @@ void CInventoryBox::OnEvent(NET_Packet& P, u16 type)
 
 			CInventoryItem* pIItem = smart_cast<CInventoryItem*>(itm);
 			VERIFY(pIItem);
-			if (CurrentGameUI())
-			{
-				if (CurrentGameUI()->GetActorMenu().GetMenuMode() == mmDeadBodySearch)
-				{
-					if (this == CurrentGameUI()->GetActorMenu().GetInvBox())
-						CurrentGameUI()->OnInventoryAction(pIItem, GE_OWNERSHIP_TAKE);
-				}
-			};
+			if (IsGridStash() && GridDiagnosticsEnabled())
+				Msg("* [Grid box] Ownership added box=%d item=%d event=%u contents=%zu",
+					ID(), id, static_cast<unsigned>(type), m_items.size());
+			NotifyItemAdded(pIItem);
 		}
 		break;
 
@@ -66,6 +67,10 @@ void CInventoryBox::OnEvent(NET_Packet& P, u16 type)
 			VERIFY(it!=m_items.end());
 			if (it != m_items.end())
 				m_items.erase(it);
+			m_grid.Remove(id);
+			if (IsGridStash() && GridDiagnosticsEnabled())
+				Msg("* [Grid box] Ownership removed box=%d item=%d event=%u contents=%zu",
+					ID(), id, static_cast<unsigned>(type), m_items.size());
 			// Spawn antifreeze may still hold the item's M_SPAWN, so the client never had it
 			if (!itm)
 				break;
@@ -85,6 +90,20 @@ void CInventoryBox::OnEvent(NET_Packet& P, u16 type)
 	};
 }
 
+void CInventoryBox::NotifyItemAdded(PIItem item)
+{
+	auto* ui = CurrentGameUI();
+	if (!ui)
+		return;
+	auto& menu = ui->GetActorMenu();
+	if (menu.GetMenuMode() != mmDeadBodySearch || menu.GetInvBox() != this)
+		return;
+	if (IsGridStash())
+		menu.OnGridBoxItemAdded(item);
+	else
+		ui->OnInventoryAction(item, GE_OWNERSHIP_TAKE);
+}
+
 void CInventoryBox::UpdateCL()
 {
 	inherited::UpdateCL();
@@ -92,6 +111,7 @@ void CInventoryBox::UpdateCL()
 
 void CInventoryBox::net_Destroy()
 {
+	m_grid.Clear();
 	inherited::net_Destroy();
 }
 
@@ -101,6 +121,7 @@ BOOL CInventoryBox::net_Spawn(CSE_Abstract* DC)
 {
 	if (!inherited::net_Spawn(DC)) return FALSE;
 
+	m_grid_stash = xr_strcmp(cNameSect().c_str(), "grid_test_box") == 0;
 	setVisible(TRUE);
 	setEnabled(TRUE);
 	set_tip_text("inventory_box_use");
@@ -112,13 +133,47 @@ BOOL CInventoryBox::net_Spawn(CSE_Abstract* DC)
 		m_closed = pSE_box->m_closed;
 		set_tip_text(pSE_box->m_tip_text.c_str());
 	}
+	if (m_grid_stash && !m_closed)
+		set_tip_text("st_grid_test_box_use");
+
+	if (m_grid_stash && GridDiagnosticsEnabled())
+		Msg("* [Grid box] Spawn box=%d section=%s server_section=%s mesh=%s visual_loaded=%d closed=%d can_take=%d",
+			ID(), cNameSect().c_str(), DC->s_name.c_str(), cNameVisual().c_str(), Visual() != nullptr, m_closed, m_can_take);
 
 	return TRUE;
 }
 
 void CInventoryBox::net_Relcase(CObject* O)
 {
+	m_grid.Remove(O->ID());
 	inherited::net_Relcase(O);
+}
+
+bool CInventoryBox::PlaceGridItem(PIItem item, Ivector2& position, bool exact)
+{
+	const auto size = item->GetInvGridRect().rb;
+	auto fit = InventoryBoxGrid::FitResult::fits;
+	if (exact)
+	{
+		const bool placed = m_grid.Place(item->object_id(), {position.x, position.y}, size.x, size.y, &fit);
+		if (GridDiagnosticsEnabled())
+		{
+			const char* reasons[] = {"placed", "invalid footprint", "outside grid", "occupied"};
+			Msg("* [Grid box] Exact box=%d item=%d section=%s size=%dx%d cell=(%d,%d) result=%s",
+				ID(), item->object_id(), item->object().cNameSect().c_str(),
+				size.x, size.y, position.x, position.y, reasons[static_cast<unsigned>(fit)]);
+		}
+		return placed;
+	}
+	const auto placed = m_grid.PlaceAutomatically(item->object_id(), size.x, size.y);
+	if (GridDiagnosticsEnabled())
+		Msg("* [Grid box] Auto box=%d item=%d section=%s size=%dx%d cell=(%d,%d) result=%s",
+			ID(), item->object_id(), item->object().cNameSect().c_str(), size.x, size.y,
+			placed ? placed->x : -1, placed ? placed->y : -1, placed ? "placed" : "no fitting cell");
+	if (!placed)
+		return false;
+	position.set(placed->x, placed->y);
+	return true;
 }
 
 #include "inventory_item.h"
@@ -152,7 +207,7 @@ void CInventoryBox::set_closed(bool status, LPCSTR reason)
 	}
 	else
 	{
-		set_tip_text("inventory_box_use");
+		set_tip_text(m_grid_stash && !m_closed ? "st_grid_test_box_use" : "inventory_box_use");
 	}
 	SE_update_status();
 }

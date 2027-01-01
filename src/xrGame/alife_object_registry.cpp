@@ -11,6 +11,7 @@
 #include "ai_debug.h"
 #include "alife_save_object_guard.h"
 #include "object_factory.h"
+#include "ActorBackpack.h"
 
 CALifeObjectRegistry::CALifeObjectRegistry(LPCSTR section)
 {
@@ -82,6 +83,7 @@ void CALifeObjectRegistry::save(IWriter& memory_stream)
 		if ((*I).second->ID_Parent != 0xffff)
 			continue;
 
+		SyncTetrisGroundBackpack(*(*I).second);
 		save(memory_stream, (*I).second, object_count);
 	}
 

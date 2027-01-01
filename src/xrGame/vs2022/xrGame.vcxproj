@@ -493,6 +493,7 @@
     <ClInclude Include="..\bodycam_viewmodel_profile.h" />
     <ClInclude Include="..\ActorAnimation.h" />
     <ClInclude Include="..\ActorBackpack.h" />
+    <ClInclude Include="..\ContainerItem.h" />
     <ClInclude Include="..\ActorCondition.h" />
     <ClInclude Include="..\ActorEffector.h" />
     <ClInclude Include="..\ActorHelmet.h" />
@@ -2207,6 +2208,7 @@
     </ClCompile>
     <ClCompile Include="..\ActorAnimation.cpp" />
     <ClCompile Include="..\ActorBackpack.cpp" />
+    <ClCompile Include="..\ContainerItem.cpp" />
     <ClCompile Include="..\ActorCameras.cpp" />
     <ClCompile Include="..\bodycam_camera.cpp" />
     <ClCompile Include="..\first_person_transform.cpp">

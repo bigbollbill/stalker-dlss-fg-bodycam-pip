@@ -2,6 +2,12 @@
 #include "ActorBackpack.h"
 #include "Actor.h"
 #include "Inventory.h"
+#include "ai_space.h"
+#include "game_level_cross_table.h"
+#include "level_graph.h"
+#include "level.h"
+#include "xrServer.h"
+#include "xrServer_Objects_ALife_Items.h"
 
 CBackpack::CBackpack()
 {
@@ -28,6 +34,46 @@ void CBackpack::Load(LPCSTR section)
 BOOL CBackpack::net_Spawn(CSE_Abstract* DC)
 {
 	return inherited::net_Spawn(DC);
+}
+
+bool CBackpack::IsTetrisBackpack() const
+{
+	return xr_strcmp(cNameSect().c_str(), "itm_backpack") == 0;
+}
+
+void SyncTetrisGroundBackpack(CSE_ALifeDynamicObject& entity)
+{
+	if (!g_pGameLevel || !strstr(Core.Params, "-dbg") || entity.ID_Parent != u16(-1) ||
+		xr_strcmp(entity.s_name.c_str(), "itm_backpack") != 0)
+		return;
+	// The switcher clears m_bOnline before tearing down the live projection.
+	if (!Level().Server || Level().Server->ID_to_entity(entity.ID) != &entity)
+		return;
+	const auto* pack = smart_cast<CBackpack*>(Level().Objects.net_Find(entity.ID));
+	if (!pack || pack->H_Parent() || pack->getDestroy() || !_valid(pack->Position()))
+		return;
+
+	const auto position = pack->Position();
+	const auto node = ai().level_graph().vertex(position);
+	if (!ai().level_graph().valid_vertex_id(node))
+		return;
+	entity.o_Position = position;
+	entity.m_tNodeID = node;
+	entity.m_tGraphID = ai().cross_table().vertex(node).game_vertex_id();
+	if (auto* item = smart_cast<CSE_ALifeInventoryItem*>(&entity))
+		item->State.position = position;
+	Msg("* [Tetris inventory] World backpack=%u position=(%.2f, %.2f, %.2f) node=%u graph=%u children=%u",
+		entity.ID, position.x, position.y, position.z, node, entity.m_tGraphID,
+		static_cast<unsigned>(entity.children.size()));
+}
+
+void CBackpack::SyncDroppedLocation()
+{
+	if (Level().Server)
+	{
+		if (auto* entity = smart_cast<CSE_ALifeDynamicObject*>(Level().Server->ID_to_entity(ID())))
+			SyncTetrisGroundBackpack(*entity);
+	}
 }
 
 void CBackpack::net_Export(NET_Packet& P)

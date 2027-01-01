@@ -446,6 +446,11 @@ void CUIDragDropListEx::SetCellsSpacing(const Ivector2& new_sz)
 	m_container->SetCellsSpacing(new_sz);
 }
 
+void CUIDragDropListEx::SetCellTexture(LPCSTR texture)
+{
+	m_container->SetCellTexture(texture);
+}
+
 int CUIDragDropListEx::ScrollPos()
 {
 	return m_vScrollBar->GetScrollPos();
@@ -572,9 +577,13 @@ CUICell& CUIDragDropListEx::GetCellAt(const Ivector2& pos)
 CUICellContainer::CUICellContainer(CUIDragDropListEx* parent)
 {
 	m_pParentDragDropList = parent;
-	hShader->create("hud\\fog_of_war", "ui\\ui_grid");
-	//	hShader_selected->create	( "hud\\fog_of_war", "ui_grid_selected" );
+	SetCellTexture(nullptr);
 	m_cellSpacing.set(0, 0);
+}
+
+void CUICellContainer::SetCellTexture(LPCSTR texture)
+{
+	hShader->create("hud\\fog_of_war", texture ? texture : "ui\\ui_grid");
 }
 
 CUICellContainer::~CUICellContainer()

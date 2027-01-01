@@ -12,6 +12,8 @@
 #include "gametask.h"
 #include "actor.h"
 #include "level.h"
+#include "xrServer.h"
+#include "xrServer_Object_Base.h"
 #include "date_time.h"
 #include "uigamesp.h"
 #include "restricted_object.h"
@@ -59,6 +61,7 @@
 #include "./xrServerEntities/inventory_space.h"
 #include "ai_space.h"
 #include "ActorBackpack.h"
+#include "eatable_item.h"
 
 // Boeker: zoom inertia factor support
 #include "EffectorZoomInertion.h"
@@ -337,6 +340,270 @@ void CScriptGameObject::IterateInventoryBox(::luabind::functor<bool> functor, ::
 			if (functor(object, GO->lua_game_object()) == true)
 				return;
 	}
+}
+
+int CScriptGameObject::TetrisBackpackItemCount()
+{
+	const auto* backpack = smart_cast<CBackpack*>(&object());
+	if (!backpack || !backpack->IsTetrisBackpack())
+		return -1;
+
+	if (!g_pGameLevel || !IsGameTypeSingle() || !Level().Server)
+		return -1;
+
+	const auto* entity = Level().Server->ID_to_entity(backpack->ID());
+	return entity ? static_cast<int>(entity->children.size()) : -1;
+}
+
+CScriptGameObject* CScriptGameObject::TetrisBackpackFirstItem()
+{
+	if (TetrisBackpackItemCount() <= 0)
+		return nullptr;
+
+	const auto* owner = Level().Server->ID_to_entity(object().ID());
+	auto* child = smart_cast<CGameObject*>(Level().Objects.net_Find(owner->children.front()));
+	return child && child->H_Parent() == &object() ? child->lua_game_object() : nullptr;
+}
+
+void CScriptGameObject::TetrisBackpackIterate(::luabind::functor<bool> callback, ::luabind::object context)
+{
+    if (TetrisBackpackItemCount() <= 0)
+        return;
+
+    const auto* container = Level().Server->ID_to_entity(object().ID());
+    const auto children = container->children;
+    for (const u16 id : children)
+    {
+        auto* child = smart_cast<CGameObject*>(Level().Objects.net_Find(id));
+        if (child && child->H_Parent() == &object() && callback(context, child->lua_game_object()))
+            return;
+    }
+}
+
+static bool tetris_validate_subtree(xrServer& server, const CSE_Abstract& root, u16 destination)
+{
+	xr_set<u16> visited;
+	xr_vector<const CSE_Abstract*> pending;
+	pending.push_back(&root);
+	while (!pending.empty())
+	{
+		const auto* parent = pending.back();
+		pending.pop_back();
+		if (parent->ID == destination || !visited.insert(parent->ID).second)
+			return false;
+		auto* object = Level().Objects.net_Find(parent->ID);
+		if (!object)
+			return false;
+		if (parent->children.empty())
+			continue;
+		const auto* container = smart_cast<CContainerItem*>(object);
+		if (!container || !container->SupportsContents())
+			return false;
+		for (const auto id : parent->children)
+		{
+			const auto* child = server.ID_to_entity(id);
+			auto* live_child = Level().Objects.net_Find(id);
+			if (!child || child->ID_Parent != parent->ID || !child->m_bALifeControl ||
+				!live_child || live_child->H_Parent() != object || !container->HasContainerChild(id))
+				return false;
+			pending.push_back(child);
+		}
+	}
+	return true;
+}
+
+static bool tetris_pack_accessible(CGameObject& object, CActor& actor)
+{
+	xr_set<u16> visited;
+	auto* current = &object;
+	while (current)
+	{
+		const auto* pack = smart_cast<CBackpack*>(current);
+		if (!pack || !pack->IsTetrisBackpack() || !visited.insert(current->ID()).second)
+			return false;
+		auto* parent = smart_cast<CGameObject*>(current->H_Parent());
+		if (parent == &actor)
+			return pack->m_pInventory == &actor.inventory();
+		current = parent;
+	}
+	return false;
+}
+
+static bool tetris_transfer(CGameObject* from, CGameObject* to, CInventoryItem* inventory_item,
+	const SInvItemPlace* placement = nullptr)
+{
+	auto& child = inventory_item->object();
+	auto* server = Level().Server;
+	auto* from_entity = server->ID_to_entity(from->ID());
+	auto* to_entity = server->ID_to_entity(to->ID());
+	auto* item_entity = server->ID_to_entity(child.ID());
+	if (!from_entity || !to_entity || !item_entity || from == to || child.H_Parent() != from ||
+		item_entity->ID_Parent != from->ID() || from_entity->owner != to_entity->owner ||
+		std::count(from_entity->children.begin(), from_entity->children.end(), child.ID()) != 1 ||
+		std::find(to_entity->children.begin(), to_entity->children.end(), child.ID()) != to_entity->children.end())
+		return false;
+
+	const auto* from_pack = smart_cast<CContainerItem*>(from);
+	const auto* to_pack = smart_cast<CContainerItem*>(to);
+	if ((from_pack && !from_pack->HasContainerChild(child.ID())) ||
+		(to_pack && to_pack->HasContainerChild(child.ID())) ||
+		!tetris_validate_subtree(*server, *item_entity, to->ID()))
+		return false;
+
+	static bool moving = false;
+	if (moving)
+		return false;
+	struct MoveScope
+	{
+		bool& flag;
+		explicit MoveScope(bool& flag) : flag(flag) { flag = true; }
+		~MoveScope() { flag = false; }
+	} move_scope(moving);
+
+	const auto previous_place = inventory_item->m_ItemCurrPlace;
+	NET_Packet detach;
+	NET_Packet attach;
+	server->Perform_transfer(detach, attach, item_entity, from_entity, to_entity);
+	// SP shares the live level. Apply both projections here, without queueing a
+	// second take or creating a temporary world physics shell.
+	// Skip M_EVENT, time, event type and destination to reach the item payload.
+	constexpr u32 payload_offset = sizeof(u16) + sizeof(u32) + sizeof(u16) + sizeof(u16);
+	detach.r_seek(payload_offset);
+	from->OnEvent(detach, GE_TRADE_SELL);
+	if (!child.H_Parent())
+	{
+		if (placement)
+			inventory_item->m_ItemCurrPlace = *placement;
+		attach.r_seek(payload_offset);
+		to->OnEvent(attach, GE_TRADE_BUY);
+	}
+	const bool applied = child.H_Parent() == to;
+	if (!applied && (!child.H_Parent() || child.H_Parent() == from) && item_entity->ID_Parent == to->ID())
+	{
+		inventory_item->m_ItemCurrPlace = previous_place;
+		NET_Packet undo_detach;
+		NET_Packet undo_attach;
+		server->Perform_transfer(undo_detach, undo_attach, item_entity, to_entity, from_entity);
+		if (!child.H_Parent())
+		{
+			undo_attach.r_seek(payload_offset);
+			from->OnEvent(undo_attach, GE_TRADE_BUY);
+		}
+		Msg("! [Tetris inventory] Transfer rolled back item=%u live_restored=%s",
+			child.ID(), child.H_Parent() == from ? "yes" : "no");
+	}
+	Msg("* [Tetris inventory] move item=%u from=%u to=%u live=%s",
+		child.ID(), from->ID(), to->ID(), applied ? "applied" : "mismatch");
+	return applied;
+}
+
+bool CScriptGameObject::TetrisBackpackMove(CScriptGameObject* item, bool into_backpack)
+{
+	if (!into_backpack || !item || !strstr(Core.Params, "-dbg") || TetrisBackpackItemCount() < 0)
+		return false;
+
+	auto* actor = Actor();
+	auto& destination = object();
+	auto& child = item->object();
+	auto* inventory_item = smart_cast<CInventoryItem*>(&child);
+	auto* source = smart_cast<CGameObject*>(child.H_Parent());
+	const auto* child_pack = smart_cast<CBackpack*>(&child);
+	if (!actor || !actor->g_Alive() || !inventory_item || &child == &destination ||
+		(child_pack && !child_pack->IsTetrisBackpack()) ||
+		inventory_item->IsQuestItem() || !inventory_item->CanTake() || child.getDestroy() ||
+		!source || !tetris_pack_accessible(destination, *actor))
+		return false;
+	if (source == actor ? inventory_item->m_pInventory != &actor->inventory() :
+		!tetris_pack_accessible(*source, *actor))
+		return false;
+	return tetris_transfer(source, &destination, inventory_item);
+}
+
+bool CScriptGameObject::TetrisBackpackEquip(CScriptGameObject* item, u16 slot, bool belt)
+{
+	if (!item || !strstr(Core.Params, "-dbg") || TetrisBackpackItemCount() < 0)
+		return false;
+	auto* actor = Actor();
+	auto& source = object();
+	auto& child = item->object();
+	auto* inventory_item = smart_cast<CInventoryItem*>(&child);
+	if (!actor || !actor->g_Alive() || !inventory_item || child.getDestroy() ||
+		child.H_Parent() != &source || !tetris_pack_accessible(source, *actor) ||
+		!actor->inventory().CanTakeItem(inventory_item))
+		return false;
+
+	auto& inventory = actor->inventory();
+	auto place = inventory_item->m_ItemCurrPlace;
+	if (belt)
+	{
+		if (!inventory.CanPutInBelt(inventory_item))
+			return false;
+		place.type = eItemPlaceBelt;
+	}
+	else
+	{
+		const auto base_slot = inventory_item->BaseSlot();
+		const bool weapon_pair = (base_slot == INV_SLOT_2 || base_slot == INV_SLOT_3) &&
+			(slot == INV_SLOT_2 || slot == INV_SLOT_3);
+		if (slot == NO_ACTIVE_SLOT || slot > inventory.LastSlot() ||
+			(slot != base_slot && !weapon_pair) || !inventory.CanPutInSlot(inventory_item, slot))
+			return false;
+		place.type = eItemPlaceSlot;
+		place.slot_id = slot;
+	}
+	return tetris_transfer(&source, actor, inventory_item, &place);
+}
+
+bool CScriptGameObject::TetrisBackpackUse(CScriptGameObject* item)
+{
+	if (!item || !strstr(Core.Params, "-dbg") || TetrisBackpackItemCount() < 0)
+		return false;
+	auto* actor = Actor();
+	auto& source = object();
+	auto& child = item->object();
+	auto* eatable = smart_cast<CEatableItem*>(&child);
+	if (!actor || !actor->g_Alive() || !eatable || !eatable->Useful() || child.getDestroy() ||
+		child.H_Parent() != &source || !tetris_pack_accessible(source, *actor) ||
+		!actor->inventory().CanTakeItem(eatable))
+		return false;
+
+	// The stock UseBy path requires the actor to hold the item. Keep the
+	// transfer and use synchronous and return any surviving doses to the pack.
+	auto placement = eatable->m_ItemCurrPlace;
+	placement.type = eItemPlaceRuck;
+	if (!tetris_transfer(&source, actor, eatable, &placement))
+		return false;
+	luabind::functor<bool> allowed;
+	const bool used = ai().script_engine().functor("_G.CInventory__eat", allowed) &&
+		allowed(child.lua_game_object()) && actor->inventory().Eat(eatable);
+	if (child.H_Parent() == actor && !child.getDestroy() && !eatable->GetDropManual() &&
+		!tetris_transfer(actor, &source, eatable))
+		Msg("! [Tetris inventory] Could not put a used item back in its backpack: %u", child.ID());
+	return used;
+}
+
+bool CScriptGameObject::TetrisBackpackDrop(CScriptGameObject* item)
+{
+	if (!item || !strstr(Core.Params, "-dbg") || TetrisBackpackItemCount() < 0)
+		return false;
+	auto* actor = Actor();
+	auto* backpack = smart_cast<CBackpack*>(&object());
+	auto& child = item->object();
+	auto* inventory_item = smart_cast<CInventoryItem*>(&child);
+	if (!actor || !actor->g_Alive() || !tetris_pack_accessible(*backpack, *actor) ||
+		!inventory_item || inventory_item->IsQuestItem() || child.getDestroy() ||
+		child.H_Parent() != backpack || !backpack->HasContainerChild(child.ID()))
+		return false;
+
+	auto* server = Level().Server;
+	const auto* entity = server->ID_to_entity(child.ID());
+	if (!entity || entity->ID_Parent != backpack->ID())
+		return false;
+	NET_Packet packet;
+	CGameObject::u_EventGen(packet, GE_OWNERSHIP_REJECT, backpack->ID());
+	packet.w_u16(child.ID());
+	CGameObject::u_EventSend(packet);
+	return true;
 }
 
 void CScriptGameObject::MarkItemDropped(CScriptGameObject* item, bool flag)
@@ -627,6 +894,19 @@ void CScriptGameObject::TransferItem(CScriptGameObject* pItem, CScriptGameObject
 	if (!pIItem)
 	{
 		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "TransferItem: Cannot transfer not CInventoryItem item");
+		return;
+	}
+
+	if (auto* actor = smart_cast<CActor*>(&pForWho->object()))
+	{
+		if (!TetrisCanAcquireItem(*actor, pItem->object()))
+			return;
+	}
+
+	if (strstr(Core.Params, "-dbg") && (TetrisBackpackItemCount() >= 0 ||
+		pForWho->TetrisBackpackItemCount() >= 0 || pItem->TetrisBackpackItemCount() > 0))
+	{
+		Msg("! [Tetris inventory] Legacy transfer refused for test backpack");
 		return;
 	}
 

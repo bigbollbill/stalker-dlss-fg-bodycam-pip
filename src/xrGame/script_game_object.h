@@ -471,6 +471,14 @@ public:
 	void IterateRuck(::luabind::functor<bool> functor, ::luabind::object object);
 	void IterateBelt(::luabind::functor<bool> functor, ::luabind::object object);
 	void IterateInventoryBox(::luabind::functor<bool> functor, ::luabind::object object);
+	int TetrisBackpackItemCount();
+	bool TetrisBackpackMove(CScriptGameObject* item, bool into_backpack);
+	CScriptGameObject* TetrisBackpackFirstItem();
+	void TetrisBackpackIterate(::luabind::functor<bool> callback, ::luabind::object context);
+	bool TetrisBackpackNesting() { return true; }
+	bool TetrisBackpackDrop(CScriptGameObject* item);
+	bool TetrisBackpackEquip(CScriptGameObject* item, u16 slot, bool belt);
+	bool TetrisBackpackUse(CScriptGameObject* item);
 	void MarkItemDropped(CScriptGameObject* item, bool flag);
 	bool MarkedDropped(CScriptGameObject* item);
 	void UnloadMagazine(bool bKeepAmmo);
