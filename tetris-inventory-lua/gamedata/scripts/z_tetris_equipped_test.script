@@ -1,0 +1,60 @@
+local hooked = false
+
+local function equipped_pack()
+    local pack = db.actor and db.actor:item_in_slot(13)
+    if pack and pack:section() == "itm_backpack" then return pack end
+end
+
+local function transfer(into_backpack)
+    local pack = equipped_pack()
+    if not pack then
+        printf("[Tetris inventory] Equip the stock backpack (itm_backpack) first")
+        return
+    end
+
+    local ok, moved = pcall(function()
+        local item
+        if into_backpack then
+            item = db.actor:object("medkit")
+        else
+            item = pack:tetris_backpack_first_item()
+        end
+        return item and pack:tetris_backpack_move(item, into_backpack)
+    end)
+    if not ok then
+        printf("[Tetris inventory] Test transfer unavailable: %s", tostring(moved))
+    elseif not moved then
+        printf("[Tetris inventory] Transfer rejected; test requires one stock medkit and an equipped test pack")
+    else
+        printf("[Tetris inventory] Transfer confirmed; pack contents=%d", pack:tetris_backpack_item_count())
+    end
+end
+
+function store_medkit()
+    transfer(true)
+end
+
+function retrieve_medkit()
+    transfer(false)
+end
+
+function on_game_start()
+    if hooked then return end
+    local menu_stash = item_backpack.menu_stash
+    local start_stash = item_backpack.start
+    item_backpack.menu_stash = function(item)
+        if item and item:section() == "itm_backpack" then
+            local ok, count = pcall(function() return item:tetris_backpack_item_count() end)
+            if ok and count >= 0 then return end
+        end
+        return menu_stash(item)
+    end
+    item_backpack.start = function(item)
+        if item and item:section() == "itm_backpack" then
+            local ok, count = pcall(function() return item:tetris_backpack_item_count() end)
+            if ok and count >= 0 then return end
+        end
+        return start_stash(item)
+    end
+    hooked = true
+end

@@ -1,0 +1,292 @@
+local columns, rows = 6, 5
+local storage_key = "grid_test_box_layout_v1"
+local hooked = false
+
+local function is_grid_box(obj)
+    return obj and obj:section() == "grid_test_box"
+end
+
+local function dimensions(obj)
+    local section = obj:section()
+    return SYS_GetParam(2, section, "inv_grid_width", 1),
+        SYS_GetParam(2, section, "inv_grid_height", 1)
+end
+
+local function make_area(obj, x, y)
+    local w, h = dimensions(obj)
+    return { x = x, y = y, w = w, h = h, name = obj:name(), section = obj:section() }
+end
+
+local function matches(area, obj)
+    return area and obj and area.name == obj:name() and area.section == obj:section()
+end
+
+local function overlaps(a, b)
+    return a.x < b.x + b.w and b.x < a.x + a.w
+        and a.y < b.y + b.h and b.y < a.y + a.h
+end
+
+local function fits(state, id, area)
+    if area.w < 1 or area.h < 1 or area.x < 1 or area.y < 1
+        or area.x + area.w - 1 > columns or area.y + area.h - 1 > rows then
+        return false
+    end
+    for other, saved in pairs(state.layout) do
+        if other ~= id and overlaps(saved, area) then return false end
+    end
+    for other, pending in pairs(state.pending) do
+        if other ~= id and overlaps(pending.area, area) then return false end
+    end
+    return true
+end
+
+local function first_fit(state, obj)
+    local id = tostring(obj:id())
+    local area = make_area(obj, 1, 1)
+    for y = 1, rows - area.h + 1 do
+        for x = 1, columns - area.w + 1 do
+            area.x, area.y = x, y
+            if fits(state, id, area) then return area end
+        end
+    end
+end
+
+local function save(state)
+    se_save_var(state.id, state.name, storage_key, state.layout)
+end
+
+local function reconcile(state, box)
+    local present = {}
+    box:iterate_inventory_box(function(_, obj)
+        present[tostring(obj:id())] = obj
+        return false
+    end, nil)
+    for id, area in pairs(state.layout) do
+        if not matches(area, present[id]) then state.layout[id] = nil end
+    end
+    for id, request in pairs(state.pending) do
+        if matches(request.area, present[id]) then
+            state.layout[id] = request.area
+            state.pending[id] = nil
+        elseif time_global() >= request.deadline then
+            state.pending[id] = nil
+            printf("[Lua grid] Transfer timed out box=%s item=%s", state.id, id)
+        end
+    end
+    save(state)
+end
+
+local function paint_grid(bag, show)
+    if not bag.grid_test_lines and not show then return end
+    if not bag.grid_test_lines then
+        bag.grid_test_lines = {}
+        local ratio = utils_xml.screen_ratio()
+        local step = bag.grid_size + bag.grid_line
+        local function line(x, y, w, h)
+            local edge = bag.xml:InitStatic(bag.path .. ":st", bag.st)
+            edge:InitTexture("ui_inGame2_white_rect")
+            edge:SetTextureColor(GetARGB(200, 168, 180, 156))
+            edge:SetWndPos(vector2():set(x, y))
+            edge:SetWndSize(vector2():set(w, h))
+            table.insert(bag.grid_test_lines, edge)
+        end
+        for x = 0, columns do line(x * step * ratio, 0, 1, rows * step) end
+        for y = 0, rows do line(0, y * step, columns * step * ratio, 1) end
+        bag.grid_test_preview = bag.xml:InitStatic(bag.path .. ":st", bag.st)
+        bag.grid_test_preview:InitTexture("ui_inGame2_white_rect")
+    end
+    for _, line in ipairs(bag.grid_test_lines) do line:Show(show) end
+    bag.grid_test_preview:Show(false)
+end
+
+local function find_overflow(bag, obj)
+    local w, h = dimensions(obj)
+    if w > bag.cols or w < 1 or h < 1 then return end
+    for y = rows + 1, #bag.grid + 1 do
+        while #bag.grid < y + h - 1 do bag:Grow() end
+        for x = 1, bag.cols - w + 1 do
+            if bag:IsFreeRoom(y, x, w, h) then return bag:TakeRoom(y, x, w, h) end
+        end
+    end
+end
+
+local function hook_bag(bag)
+    if bag.grid_test_hooked then return end
+    bag.grid_test_hooked = true
+    local original_find = bag.FindFreeCell
+    bag.FindFreeCell = function(self, obj, section)
+        local state = self.grid_test_state
+        if not state then return original_find(self, obj, section) end
+        local id = tostring(obj:id())
+        local area = state.layout[id]
+        if not matches(area, obj) or not fits(state, id, area) then
+            area = first_fit(state, obj)
+        end
+        if area and self:IsFreeRoom(area.y, area.x, area.w, area.h) then
+            state.layout[id] = area
+            save(state)
+            return self:TakeRoom(area.y, area.x, area.w, area.h)
+        end
+
+        -- Keep external additions recoverable below the bounded grid.
+        local overflow = find_overflow(self, obj)
+        printf("[Lua grid] Overflow box=%s item=%s visible=%s", state.id, id, tostring(not not overflow))
+        return overflow
+    end
+end
+
+local function set_box(menu, box)
+    local bag = menu.CC.npc_bag
+    hook_bag(bag)
+    if bag.grid_test_state then
+        bag.disable_stack = bag.grid_test_previous_stack
+        bag.sort_method = bag.grid_test_previous_sort
+    end
+    local old = bag.grid_test_state
+    bag.grid_test_state = nil
+    if menu.mode == "loot" and is_grid_box(box) then
+        bag.grid_test_previous_stack = bag.disable_stack
+        bag.grid_test_previous_sort = bag.sort_method
+        local id, name = box:id(), box:name()
+        bag.grid_test_state = {
+            id = id, name = name,
+            layout = se_load_var(id, name, storage_key) or {},
+            pending = old and old.id == id and old.name == name and old.pending or {}
+        }
+        bag.disable_stack = true
+        bag.sort_method = "grid_test"
+        reconcile(bag.grid_test_state, box)
+        while #bag.grid < rows do bag:Grow() end
+        printf("[Lua grid] Open box=%s size=%sx%s", id, columns, rows)
+    end
+    paint_grid(bag, bag.grid_test_state ~= nil)
+end
+
+local function active_state(menu)
+    if menu.mode == "loot" then return menu.CC.npc_bag.grid_test_state end
+end
+
+local function cursor_area(bag, obj)
+    local rect = Frect():set(0, 0, 0, 0)
+    bag.st:GetAbsoluteRect(rect)
+    local cursor = GetCursorPosition()
+    local step = bag.grid_size + bag.grid_line
+    return make_area(obj, math.floor((cursor.x - rect.x1) / (step * utils_xml.screen_ratio())) + 1,
+        math.floor((cursor.y - rect.y1) / step) + 1)
+end
+
+local function update_preview(menu)
+    local state, bag = active_state(menu), menu.CC.npc_bag
+    if not state then return end
+    local preview = bag.grid_test_preview
+    preview:Show(false)
+    if not bag:IsCursorOverWindow() then return end
+    for _, name in ipairs({"actor_bag", "actor_equ", "npc_bag", "picker"}) do
+        local source = menu.CC[name]
+        local hold = source and source.hold
+        if hold and hold.idx and hold.ico and hold.ico:IsShown() then
+            local obj = source:GetObj(hold.idx)
+            if not obj then return end
+            local area = cursor_area(bag, obj)
+            if area.x < 1 or area.x > columns or area.y < 1 or area.y > rows then return end
+            local step = bag.grid_size + bag.grid_line
+            local ratio = utils_xml.screen_ratio()
+            local w = math.min(area.w, columns - area.x + 1)
+            local h = math.min(area.h, rows - area.y + 1)
+            preview:SetWndPos(vector2():set((area.x - 1) * step * ratio, (area.y - 1) * step))
+            preview:SetWndSize(vector2():set(w * step * ratio, h * step))
+            preview:SetTextureColor(fits(state, tostring(obj:id()), area)
+                and GetARGB(85, 110, 220, 146) or GetARGB(85, 240, 103, 103))
+            preview:Show(true)
+            return
+        end
+    end
+end
+
+local function reserve(menu, obj, target)
+    local state = active_state(menu)
+    local box = menu:GetPartner()
+    if not box then return false end
+    reconcile(state, box)
+    local id = tostring(obj:id())
+    if state.pending[id] or state.layout[id] then return false end
+    local area = target or first_fit(state, obj)
+    if not area or not fits(state, id, area) then
+        menu:SetHint("Item does not fit in the 6 x 5 crate")
+        printf("[Lua grid] Rejected transfer box=%s item=%s", state.id, id)
+        return false
+    end
+    state.pending[id] = { area = area, deadline = time_global() + 3000 }
+    printf("[Lua grid] Requested box=%s item=%s cell=%s,%s", state.id, id, area.x, area.y)
+    return true
+end
+
+function on_game_start()
+    if hooked then return end
+    local menu = ui_inventory.UIInventory
+    local reset, refresh = menu.Reset, menu.LMode_RefreshInventories
+    local move, drag, take_all = menu.Action_Move, menu.On_CC_DragDrop, menu.LMode_TakeAll
+    local update, parse_inventory = menu.Update, menu.ParseInventory
+    menu.Reset = function(self, box)
+        set_box(self, box)
+        return reset(self, box)
+    end
+    menu.LMode_RefreshInventories = function(self)
+        local state, box = active_state(self), self:GetPartner()
+        if state and box then reconcile(state, box) end
+        return refresh(self)
+    end
+    menu.ParseInventory = function(self, owner, all, id_list, ignore_kind)
+        return parse_inventory(self, owner, all, id_list, ignore_kind or
+            (active_state(self) ~= nil and is_grid_box(owner)))
+    end
+    menu.Update = function(self)
+        update(self)
+        update_preview(self)
+    end
+    menu.Action_Move = function(self, obj, from)
+        if active_state(self) and (from == "actor_bag" or from == "actor_equ") then
+            obj = self:CheckItem(obj, "grid move")
+            if not obj or self:Cond_Quest(obj, from) or not reserve(self, obj) then return end
+        end
+        return move(self, obj, from)
+    end
+    menu.On_CC_DragDrop = function(self, from, index)
+        local state, bag = active_state(self), self.CC.npc_bag
+        if not state or not bag:IsCursorOverWindow() then return drag(self, from, index) end
+        local obj = self.CC[from]:GetObj(index)
+        if not obj then return end
+        from = self:Picker_Ownership(from, index, obj)
+        local area = cursor_area(bag, obj)
+        if from == "npc_bag" then
+            local id = tostring(obj:id())
+            if not fits(state, id, area) then
+                self:SetHint("Item does not fit in the 6 x 5 crate")
+                return
+            end
+            bag:RemoveItem(obj)
+            state.layout[id] = area
+            save(state)
+            bag:AddItem(obj)
+            self:On_Item_Update()
+        elseif (from == "actor_bag" or from == "actor_equ") and not self:Cond_Quest(obj, from)
+            and self:Cond_Move(obj, from, nil, "npc_bag")
+            and reserve(self, obj, area) then
+            move(self, obj, from)
+        end
+    end
+    menu.LMode_TakeAll = function(self)
+        local box = self:GetPartner()
+        if not active_state(self) or not box then return take_all(self) end
+        local items = {}
+        box:iterate_inventory_box(function(_, obj)
+            items[#items + 1] = obj
+            return false
+        end, nil)
+        for _, obj in ipairs(items) do
+            if self:Cond_Move(obj, "npc_bag") then move(self, obj, "npc_bag") end
+        end
+    end
+    hooked = true
+    printf("[Lua grid] Installed grid_test_box loot hooks")
+end

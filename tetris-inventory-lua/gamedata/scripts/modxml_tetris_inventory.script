@@ -1,0 +1,105 @@
+local panel_style = { a = 235, r = 166, g = 160, b = 143 }
+local caption_style = [[font="letterica16" align="l" r="218" g="211" b="187"]]
+local captions = {
+    { slot = 3, text = "Primary" },
+    { slot = 2, text = "Secondary" },
+    { slot = 12, text = "Helmet" },
+    { slot = 13, text = "Backpack" },
+    { slot = 8, text = "PDA" },
+    { slot = 9, text = "Device" },
+}
+
+local function set_caption(xml, selector, text, x, y)
+    local parent = xml:query(selector)[1]
+    if not parent then return end
+
+    local position = { x = x, y = y }
+    local label = xml:query(selector .. " > text")[1]
+    if label then
+        xml:setElementAttr(label, position)
+        xml:setText(label, text)
+    else
+        xml:insertFromXMLString(
+            string.format('<text %s x="%d" y="%d">%s</text>', caption_style, x, y, text),
+            parent
+        )
+    end
+end
+
+local function tint_background(xml, selector)
+    local texture = xml:query(selector .. " > background > texture")[1]
+    if not texture then return end
+    xml:setElementAttr(texture, panel_style)
+end
+
+local function patch_inventory(filename, xml)
+    if filename ~= [[ui\ui_inventory.xml]] and filename ~= [[ui\ui_inventory_16.xml]] then return end
+
+    local equipment = xml:query("equipment")[1]
+    local player = xml:query("player")[1]
+    local npc = xml:query("npc")[1]
+    local trash = xml:query("npc > trash")[1]
+    if not equipment or not player or not npc or not trash then
+        printf("[Tetris inventory] XML layout skipped: missing stock widgets in %s", filename)
+        return
+    end
+
+    -- The ordinary top-level upgrade panel shares a tag name with the tiny
+    -- upgrade indicators inside equipment cells. Find it by its background.
+    local upgrade
+    for _, node in ipairs(xml:query("upgrade")) do
+        if tonumber(xml:getElementAttr(node).height) == 768 then
+            upgrade = node
+            break
+        end
+    end
+
+    local equipment_width = tonumber(xml:getElementAttr(equipment).width)
+    local player_x = tonumber(xml:getElementAttr(player).x)
+    local center_width = equipment_width and player_x and player_x - equipment_width
+    if not center_width or center_width < 260 then
+        printf("[Tetris inventory] XML layout skipped: invalid panel geometry in %s", filename)
+        return
+    end
+
+    -- These are the actual widgets initialized by UIInventory:InitControls.
+    -- Equipment, partner/repair, and player storage retain separate columns.
+    xml:setElementAttr(equipment, { x = 0 })
+    xml:setElementAttr(npc, { x = equipment_width, width = center_width })
+    if upgrade then xml:setElementAttr(upgrade, { x = equipment_width }) end
+    xml:setElementAttr(trash, { x = equipment_width + 12, y = 702, width = center_width - 24, height = 48 })
+    xml:insertFromXMLString(string.format([[
+        <tetris_pack_panel x="%d" y="114" width="%d" height="216" stretch="1">
+            <texture a="245" r="26" g="26" b="22">ui_inGame2_white_rect</texture>
+            <text %s x="0" y="-24">Backpack</text>
+        </tetris_pack_panel>
+        <tetris_inner_header x="0" y="-25" width="260" height="25" stretch="1">
+            <texture a="255" r="49" g="46" b="38">ui_inGame2_white_rect</texture>
+            <text %s x="8" y="4">Nested backpack</text>
+            <close x="236" y="0" width="24" height="25" stretch="1">
+                <texture a="255" r="77" g="67" b="54">ui_inGame2_white_rect</texture>
+                <text %s x="6" y="4">X</text>
+            </close>
+        </tetris_inner_header>
+    ]], equipment_width + 12, center_width - 24, caption_style, caption_style, caption_style))
+
+    tint_background(xml, "equipment")
+    tint_background(xml, "player")
+    tint_background(xml, "npc")
+    tint_background(xml, "upgrade")
+
+    -- This reserved position has no equipment cell or slot mapping. In the
+    -- stock equipment panel it fits between Quick Use and the artifact belt.
+    set_caption(xml, "equipment > background", "Rig", 14, 487)
+    set_caption(xml, "npc > trash", "Drop item here", 12, 15)
+    for _, entry in ipairs(captions) do
+        set_caption(xml, "cont_equ > cell_" .. entry.slot, entry.text, 4, 2)
+    end
+
+    printf("[Tetris inventory] Replaced inventory widgets in %s: equipment x=0, activity x=%d, storage x=%d",
+        filename, equipment_width, player_x)
+end
+
+function on_xml_read()
+    RegisterScriptCallback("on_xml_read", patch_inventory)
+end

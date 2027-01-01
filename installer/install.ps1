@@ -1079,19 +1079,26 @@ if (Test-Path -LiteralPath $modsDir) {
 if ($leftovers.Count) { Head "Old Slop-Ray mods to remove"; foreach ($l in $leftovers) { Say "  $l" } }
 
 # --- 6b. 3DSS: only one 3DSS mod ticked ---------------------------------
-# Use the 3DSS GAMMA installs ("410- 3DSS for GAMMA": 4.17 on old GAMMA, 5.01 on
-# updated GAMMA). Do NOT add a separate 3DSS (e.g. 5.02) next to it: both ship the
-# same scope sections (mod_system_3dss_dummy_scopes.ltx) and DLTX stops the game
-# with a duplicate-section FATAL (Corrado, 2026-11-05). Fresh GAMMA + 5.02 is also
-# reported incompatible, so the pack no longer asks for 5.02.
+# Keep the active modern scope runtime, including standalone ports. Look for
+# the GAMMA package by name only as a fallback for existing installs.
 Head "3DSS (only one 3DSS mod ticked)"
-$tdss = Get-ChildItem -LiteralPath $modsDir -Directory -ErrorAction SilentlyContinue |
+$enabled3dss = @($lines | Where-Object { $_.StartsWith('+') } | ForEach-Object { $_.Substring(1) } |
+    Where-Object { -not (Is-PackMod $_) -and
+        (Test-Path -LiteralPath "$modsDir\$_\gamedata\scripts\z_3dss_shared.script" -PathType Leaf) -and
+        (Test-Path -LiteralPath "$modsDir\$_\gamedata\scripts\z_3dss_reflex_lens_control.script" -PathType Leaf) -and
+        (Test-Path -LiteralPath "$modsDir\$_\gamedata\shaders\r3\s3ds_exposure.h" -PathType Leaf) })
+$tdss = if ($enabled3dss.Count -gt 0) {
+    Get-Item -LiteralPath (Join-Path $modsDir $enabled3dss[0])
+} else {
+    Get-ChildItem -LiteralPath $modsDir -Directory -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -like '410- 3DSS for GAMMA*' } | Select-Object -First 1
-if (-not $tdss) { Warn "no '410- 3DSS for GAMMA' mod found (GAMMA installs it; scopes need it)" }
+}
+if (-not $tdss) { Warn "no compatible 3DSS runtime enabled and no '410- 3DSS for GAMMA' fallback found (scopes need 3DSS)" }
 elseif ($modlist) {
     $extra = @($lines | Where-Object { $_.StartsWith('+') } | ForEach-Object { $_.Substring(1) } |
                Where-Object { $_ -ne $tdss.Name -and -not (Is-PackMod $_) -and
-                              (Test-Path -LiteralPath "$modsDir\$_\gamedata\configs\mod_system_3dss_dummy_scopes.ltx") })
+                              ($_ -in $enabled3dss -or
+                               (Test-Path -LiteralPath "$modsDir\$_\gamedata\configs\mod_system_3dss_dummy_scopes.ltx")) })
     foreach ($e in $extra) {
         Warn "second 3DSS mod ticked: '$e' (duplicate sections = FATAL at start). Unticking it, keeping '$($tdss.Name)'."
         $dropNames[$e] = $false

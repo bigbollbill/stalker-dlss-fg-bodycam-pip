@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tetris Inventory · Player UI drafts</title>
+<style>
+  :root { color-scheme:dark; --ink:#e7ece6; --muted:#a8b4ac; --line:#38473f;
+    --panel:#1b2621; --accent:#d2f28b; --cell:clamp(27px,5vw,47px);
+    font:15px system-ui,sans-serif; }
+  * { box-sizing:border-box }
+  body { margin:0; background:#111815; color:var(--ink) }
+  button { font:inherit; color:inherit; cursor:pointer }
+  button:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+  main { max-width:1320px; padding:clamp(16px,4vw,55px); margin:auto }
+  .controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:24px }
+  .switch { background:#23312a; border:1px solid var(--line); border-radius:7px; padding:8px 12px }
+  .switch[aria-pressed=true] { background:var(--accent); color:#172218; border-color:var(--accent) }
+  .preview { margin-left:auto; color:var(--muted); font-size:.86rem }
+  .top { display:flex; justify-content:space-between; gap:14px; align-items:end; padding:6px 0 18px; border-bottom:1px solid var(--line) }
+  h1,h2,h3,p { margin:0 }
+  h1 { font-size:clamp(2rem,5vw,3.8rem); font-weight:650; letter-spacing:-.065em; line-height:1 }
+  h2 { font-size:1rem; font-weight:650 }
+  h3 { font-size:.86rem; font-weight:600 }
+  small { font-size:.75rem; color:var(--muted) }
+  .readout { text-align:right; font-variant-numeric:tabular-nums }
+  .readout strong { display:block; color:var(--accent); font-size:1.1rem }
+  .inventory { display:grid; grid-template-columns:minmax(0,1fr) minmax(300px,1fr); gap:24px; margin-top:24px; align-items:start }
+  .panel { padding:18px; background:var(--panel); border:1px solid var(--line); border-radius:12px; min-width:0 }
+  .panel-head { display:flex; justify-content:space-between; align-items:baseline; gap:10px; margin-bottom:14px }
+  .slot-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+  .slot { text-align:left; background:#202e27; border:1px solid #35463b; border-radius:8px; padding:10px; min-height:70px }
+  .slot:hover,.pack:hover,.tile:hover { border-color:var(--accent) }
+  .slot[aria-pressed=true] { border-color:var(--accent); background:#293b2b }
+  .slot strong,.slot span { display:block }
+  .slot span { color:var(--muted); margin-bottom:5px; font-size:.74rem }
+  .slot strong { font-size:.88rem; font-weight:630 }
+  .slot.empty { border-style:dashed; background:#17221c }
+  .utility { color:var(--muted); margin-top:12px; line-height:1.7; font-size:.85rem }
+  summary { cursor:pointer }
+  .storage { display:grid; gap:12px }
+  .ruck { display:flex; gap:8px; flex-wrap:wrap }
+  .pack { text-align:left; padding:8px 11px; border:1px solid var(--line); border-radius:7px; background:#26362c }
+  .pack small { display:block; margin-top:3px }
+  .grid { width:calc(6 * var(--cell)); max-width:100%; aspect-ratio:6 / 5; display:grid;
+    grid-template:repeat(5,1fr)/repeat(6,1fr); border:1px solid #45564a; overflow:hidden;
+    background:repeating-linear-gradient(90deg,transparent 0 calc(100% / 6 - 1px),#3b4c40 calc(100% / 6 - 1px) calc(100% / 6)),
+      repeating-linear-gradient(0deg,transparent 0 calc(100% / 5 - 1px),#3b4c40 calc(100% / 5 - 1px) calc(100% / 5)), #121d17 }
+  .tile { text-align:left; margin:2px; display:grid; align-content:center; gap:3px; padding:4px;
+    border:1px solid #607451; border-radius:5px; background:#344731; color:#edf6df; font-size:.72rem; overflow:hidden }
+  .tile span { font-size:.62rem; color:#ccdfb4 }
+  .medical { background:#513433; border-color:#87615b; color:#ffefed }
+  .medical span { color:#efd2cc }
+  .water { background:#254756; border-color:#547784; color:#e0f0fd }
+  .water span { color:#c6e1ed }
+  .inline-action { background:transparent; border:none; padding:0; color:var(--accent); font-size:.8rem; text-decoration:underline }
+  .focus-info { margin-top:10px; min-height:2.9em; color:var(--muted); font-size:.85rem; line-height:1.4 }
+  .blocked { color:var(--muted); margin:6px 0 }
+  .containers { display:grid; gap:12px }
+  .workspace { --panel:#20252d; --line:#3b444f; --accent:#9bd9ed; --ink:#eaf0f8; --muted:#bbc7d5 }
+  body:has(.workspace) { background:#151a21 }
+  .workspace .inventory { grid-template-columns:1fr }
+  .workspace .slot-list { grid-template-columns:repeat(4,minmax(0,1fr)) }
+  .workspace .storage { grid-template-columns:minmax(175px,.65fr) minmax(0,2fr); align-items:start }
+  .workspace .containers { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .workspace .slot,.workspace .pack { background:#25313d; border-color:#42566a }
+  .workspace .slot[aria-pressed=true] { border-color:var(--accent) }
+  .workspace .grid { background:repeating-linear-gradient(90deg,transparent 0 calc(100% / 6 - 1px),#404a54 calc(100% / 6 - 1px) calc(100% / 6)),
+    repeating-linear-gradient(0deg,transparent 0 calc(100% / 5 - 1px),#404a54 calc(100% / 5 - 1px) calc(100% / 5)), #171e25 }
+  [hidden] { display:none!important }
+  @media(max-width:980px) {
+    .workspace .containers { grid-template-columns:1fr }
+  }
+  @media(max-width:713px) {
+    .inventory,.workspace .storage { grid-template-columns:1fr }
+    .workspace .slot-list { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .preview { margin-left:0 }
+  }
+</style>
+<main id="screen">
+  <nav class="controls" aria-label="Draft layout">
+    <button class="switch" data-layout="field" aria-pressed="true">Field kit</button>
+    <button class="switch" data-layout="workspace" aria-pressed="false">Inventory workspace</button>
+    <span class="preview">Interactive draft</span>
+  </nav>
+  <header class="top">
+    <h1>Inventory</h1>
+    <div class="readout"><small>Carried weight</small><strong>26.7 / 56.0 kg</strong></div>
+  </header>
+  <div class="inventory">
+    <section class="panel">
+      <div class="panel-head"><h2>Equipment</h2></div>
+      <div class="slot-list" id="slots"></div>
+      <details class="utility"><summary>Other equipment</summary>Outfit, knife, bolt, grenade, binoculars and torch</details>
+      <p id="slot-info" class="focus-info" aria-live="polite">Select a slot to see its role.</p>
+    </section>
+    <div class="storage">
+      <section class="panel">
+        <div class="panel-head"><h2>Carried items</h2><small>Rucksack</small></div>
+        <div class="ruck">
+          <button class="pack" id="open-outer" hidden>Backpack A<small>2 × 2 · Open</small></button>
+          <button class="pack" id="equip-spare" hidden>Equip backpack A</button>
+          <button class="pack" data-item="Bandage in actor rucksack">Bandage<small>1 × 1</small></button>
+        </div>
+      </section>
+      <div class="containers">
+        <section class="panel" id="equipped">
+          <div class="panel-head"><h2 id="outer-title">Equipped backpack</h2><button class="inline-action" id="unequip">Unequip</button></div>
+          <div class="grid" aria-label="Equipped backpack A, six by five cells">
+            <button class="tile open-spare" style="grid-area:1/1/span 2/span 2">Backpack B<span>Open</span></button>
+            <button class="tile water" style="grid-area:2/3/span 2/4" data-item="Water bottle in backpack A">Water</button>
+            <button class="tile medical" style="grid-area:3/5/4/7" data-item="Medical kit in backpack A">Aid kit</button>
+          </div>
+        </section>
+        <section class="panel" id="opened">
+          <div class="panel-head"><h2>Backpack B</h2><button class="inline-action" id="close">Close</button></div>
+          <div class="grid" aria-label="Opened backpack B, six by five cells">
+            <button class="tile medical" style="grid-area:2/2/3/4" data-item="Medkit in backpack B">Medkit</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+  const get = (id) => document.getElementById(id);
+  const slots = [
+    ["Primary", "Rifle", "Uses Anomaly’s long-gun slot and equipment rules."],
+    ["Secondary", "Sidearm", "Uses Anomaly’s second weapon slot and its current rules."],
+    ["Helmet", "Field helmet", "Keeps the stock outfit restrictions."],
+    ["Backpack", "Backpack A", "The equipped pack has a permanent grid beside the actor inventory."],
+    ["Rig", "Reserved", "This slot is visual in the backpack prototype."],
+    ["Artifacts", "2 equipped", "Uses the existing belt and outfit limits."],
+    ["PDA", "PDA", "Uses the existing PDA slot."],
+    ["Device", "Detector", "The detector remains in its existing slot. Torch stays under other equipment."],
+  ];
+
+  const slotButtons = slots.map(([label, value, hint]) => {
+    const button = document.createElement("button");
+    button.className = "slot";
+    button.classList.toggle("empty", label === "Rig");
+    button.setAttribute("aria-pressed", "false");
+    const title = document.createElement("span");
+    title.textContent = label;
+    const item = document.createElement("strong");
+    item.textContent = value;
+    button.append(title, item);
+    button.addEventListener("click", () => {
+      for (const slot of slotButtons) slot.setAttribute("aria-pressed", String(slot === button));
+      get("slot-info").textContent = hint;
+    });
+    get("slots").append(button);
+    return button;
+  });
+
+  for (const button of document.querySelectorAll("[data-layout]")) {
+    button.addEventListener("click", () => {
+      get("screen").classList.toggle("workspace", button.dataset.layout === "workspace");
+      for (const choice of document.querySelectorAll("[data-layout]")) {
+        choice.setAttribute("aria-pressed", String(choice === button));
+      }
+    });
+  }
+  if (location.hash === "#workspace") document.querySelector('[data-layout="workspace"]').click();
+  for (const button of document.querySelectorAll(".open-spare")) {
+    button.addEventListener("click", () => {
+      get("opened").hidden = false;
+      get("close").focus();
+    });
+  }
+  for (const button of document.querySelectorAll("[data-item]")) {
+    button.addEventListener("click", () => { get("slot-info").textContent = button.dataset.item; });
+  }
+  get("close").addEventListener("click", () => {
+    get("opened").hidden = true;
+    document.querySelector(".tile.open-spare").focus();
+  });
+
+  function setEquipped(equipped) {
+    get("equipped").hidden = !equipped;
+    get("equip-spare").hidden = equipped;
+    get("open-outer").hidden = equipped;
+    get("unequip").hidden = !equipped;
+    get("outer-title").textContent = equipped ? "Equipped backpack" : "Backpack A";
+    if (!equipped) get("opened").hidden = true;
+    slotButtons[3].querySelector("strong").textContent = equipped ? "Backpack A" : "Empty";
+    get(equipped ? "unequip" : "equip-spare").focus();
+  }
+  get("unequip").addEventListener("click", () => setEquipped(false));
+  get("equip-spare").addEventListener("click", () => setEquipped(true));
+  get("open-outer").addEventListener("click", () => {
+    get("equipped").hidden = false;
+    document.querySelector(".tile.open-spare").focus();
+  });
+</script>
+</html>

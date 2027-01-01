@@ -1,0 +1,80 @@
+{
+  "crate-drop": {
+    "title": "Drop into the test crate",
+    "description": "Follow one accepted drop from the Lua loot menu to the engine and back.",
+    "steps": [
+      {
+        "id": "drop",
+        "title": "Read the drop",
+        "layer": "Lua loot menu",
+        "detail": "The player releases an item from the actor’s inventory over the test crate. The hook maps the cursor to a one-based cell and asks the stock menu whether the item can move.",
+        "before": "The actor still owns the item.",
+        "after": "Lua has a proposed rectangle. Ownership is unchanged.",
+        "repo": "lua",
+        "file": "gamedata/scripts/z_grid_test_box.script",
+        "anchor": "menu.On_CC_DragDrop = function(self, from, index)",
+        "lines": 24
+      },
+      {
+        "id": "reserve",
+        "title": "Reserve cells",
+        "layer": "Lua grid",
+        "detail": "Lua reconciles the current crate contents, checks the footprint against saved and pending placements, and reserves the target with a three-second deadline. A rejected drop ends here.",
+        "before": "The cell is available in the Lua layout.",
+        "after": "The cells are reserved in state.pending. The actor still owns the item.",
+        "repo": "lua",
+        "file": "gamedata/scripts/z_grid_test_box.script",
+        "anchor": "local function reserve(menu, obj, target)",
+        "lines": 17
+      },
+      {
+        "id": "send",
+        "title": "Send the move",
+        "layer": "C++ script binding",
+        "detail": "The stock Lua move handler calls transfer_item. The binding sends GE_TRADE_SELL to the source and GE_TRADE_BUY to the destination. The events carry the item ID.",
+        "before": "Lua has a reservation and requests the move.",
+        "after": "Two ownership events have been dispatched. Lua still needs to observe the outcome.",
+        "repo": "engine",
+        "file": "src/xrGame/script_game_object_inventory_owner.cpp",
+        "anchor": "void CScriptGameObject::TransferItem(",
+        "lines": 26
+      },
+      {
+        "id": "server",
+        "title": "Change the owner",
+        "layer": "Local game server",
+        "detail": "On the accepted take, the server records the crate ID as the item’s parent and adds the item ID to the crate’s child list. It broadcasts the accepted event to the live level.",
+        "before": "The release has cleared the original server parent.",
+        "after": "The server entity belongs to the crate. The live box receives the event separately.",
+        "repo": "engine",
+        "file": "src/xrGame/xrServer_process_event_ownership.cpp",
+        "anchor": "e_entity->ID_Parent = id_parent;",
+        "lines": 10
+      },
+      {
+        "id": "live",
+        "title": "Update the live crate",
+        "layer": "C++ level and inventory box",
+        "detail": "The level dispatches the accepted event to the live crate. Its handler adds the item ID to m_items, sets the live parent, and hides the item in the world.",
+        "before": "The server already lists the item under the crate.",
+        "after": "The live crate lists and parents the item. Its contents can now be read from Lua.",
+        "repo": "engine",
+        "file": "src/xrGame/InventoryBox.cpp",
+        "anchor": "void CInventoryBox::OnEvent(",
+        "lines": 24
+      },
+      {
+        "id": "refresh",
+        "title": "Commit the cell",
+        "layer": "Lua loot refresh",
+        "detail": "Reconciliation enumerates the live crate and matches the incoming item by ID, name, and section. It promotes the reservation into the layout and saves it through se_save_var before the stock refresh populates the pane.",
+        "before": "The crate owns the item and the rectangle is pending.",
+        "after": "The rectangle is committed in state.layout and available to the widget when it draws the item.",
+        "repo": "lua",
+        "file": "gamedata/scripts/z_grid_test_box.script",
+        "anchor": "local function reconcile(state, box)",
+        "lines": 20
+      }
+    ]
+  }
+}

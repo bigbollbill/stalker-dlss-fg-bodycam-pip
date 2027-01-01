@@ -1,0 +1,24 @@
+local last_probe
+
+local function probe_backpack(mode)
+    if mode ~= "inventory" or not db.actor then return end
+
+    local pack = db.actor:item_in_slot(13)
+    if not pack or pack:section() ~= "itm_backpack" then
+        last_probe = nil
+        return
+    end
+
+    -- The Lua mod can run with the currently installed engine build.
+    local ok, count = pcall(function() return pack:tetris_backpack_item_count() end)
+    local status = ok and type(count) == "number" and count >= 0 and tostring(count) or "native view unavailable"
+    local key = pack:id() .. ":" .. status
+    if key == last_probe then return end
+
+    last_probe = key
+    printf("[Tetris inventory] Equipped backpack id=%d children=%s", pack:id(), status)
+end
+
+function on_game_start()
+    RegisterScriptCallback("ActorMenu_on_before_init_mode", probe_backpack)
+end

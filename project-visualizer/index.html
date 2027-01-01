@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tetris Inventory project traces</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="mast"><span>Tetris Inventory</span><span>Project traces</span></header>
+  <main>
+    <header class="intro">
+      <h1 id="trace-title">Project traces</h1>
+      <p id="trace-description"></p>
+      <label id="trace-picker" hidden>Trace <select id="trace-select"></select></label>
+    </header>
+    <div class="workspace">
+      <nav aria-label="Trace steps"><ol id="steps"></ol></nav>
+      <article aria-labelledby="title">
+        <div class="layer" id="layer"></div>
+        <h2 id="title">Loading trace</h2>
+        <p id="detail"></p>
+        <div class="state">
+          <section><h3>Before</h3><p id="before"></p></section>
+          <section><h3>After</h3><p id="after"></p></section>
+        </div>
+        <section class="source">
+          <header><h3>Source</h3><a id="source-link" hidden>Open source ↗</a></header>
+          <p id="file"></p>
+          <pre><code id="excerpt"></code></pre>
+        </section>
+        <div class="controls">
+          <button id="prev" type="button" disabled>← Previous</button>
+          <button id="next" type="button" disabled>Next →</button>
+        </div>
+      </article>
+    </div>
+  </main>
+</body>
+</html>

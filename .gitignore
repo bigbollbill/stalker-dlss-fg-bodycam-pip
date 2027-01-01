@@ -94,3 +94,11 @@ __pycache__/
 !/sdk/libraries/x64/tbb12.lib
 !/sdk/libraries/x64/tbbmalloc.lib
 !/sdk/libraries/x64/tbbmalloc_proxy.lib
+
+# Track repository skills through the dotfile ignore rule.
+!/.agents/
+/.agents/*
+!/.agents/skills/
+
+# Fork development tools
+!/tools/quality/
