@@ -1,14 +1,23 @@
 local hooked = false
 
+local function is_pack(item)
+    if not item then return false end
+    if item:section() == "tetris_test_carrier" or SYS_GetParam(1, item:section(), "tetris_rig") then
+        return false
+    end
+    local ok, count = pcall(function() return item:tetris_backpack_item_count() end)
+    return ok and count >= 0
+end
+
 local function equipped_pack()
     local pack = db.actor and db.actor:item_in_slot(13)
-    if pack and pack:section() == "itm_backpack" then return pack end
+    if is_pack(pack) then return pack end
 end
 
 local function transfer(into_backpack)
     local pack = equipped_pack()
     if not pack then
-        printf("[Tetris inventory] Equip the stock backpack (itm_backpack) first")
+        printf("[Tetris inventory] Equip a backpack first")
         return
     end
 
@@ -43,17 +52,11 @@ function on_game_start()
     local menu_stash = item_backpack.menu_stash
     local start_stash = item_backpack.start
     item_backpack.menu_stash = function(item)
-        if item and item:section() == "itm_backpack" then
-            local ok, count = pcall(function() return item:tetris_backpack_item_count() end)
-            if ok and count >= 0 then return end
-        end
+        if is_pack(item) then return end
         return menu_stash(item)
     end
     item_backpack.start = function(item)
-        if item and item:section() == "itm_backpack" then
-            local ok, count = pcall(function() return item:tetris_backpack_item_count() end)
-            if ok and count >= 0 then return end
-        end
+        if is_pack(item) then return end
         return start_stash(item)
     end
     hooked = true

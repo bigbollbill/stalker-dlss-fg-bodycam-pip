@@ -83,6 +83,7 @@ void CActor::OnEvent(NET_Packet& P, u16 type)
 				{
 					auto* backpack = smart_cast<CBackpack*>(_GO);
 					if (backpack && backpack->SupportsContents() &&
+						backpack->BaseSlot() == BACKPACK_SLOT &&
 						inventory().CanPutInSlot(backpack, BACKPACK_SLOT))
 						inventory().Slot(BACKPACK_SLOT, backpack, true, false);
 				}

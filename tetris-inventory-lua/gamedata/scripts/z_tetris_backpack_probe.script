@@ -4,7 +4,7 @@ local function probe_backpack(mode)
     if mode ~= "inventory" or not db.actor then return end
 
     local pack = db.actor:item_in_slot(13)
-    if not pack or pack:section() ~= "itm_backpack" then
+    if not pack then
         last_probe = nil
         return
     end

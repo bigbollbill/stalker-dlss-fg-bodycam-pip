@@ -1,0 +1,38 @@
+local sections = {
+    "equ_small_pack",
+    "equ_small_military_pack",
+    "equ_military_pack",
+    "equ_tourist_pack",
+    "kit_hunt",
+}
+local section_keys = {}
+for _, section in ipairs(sections) do section_keys[section] = true end
+
+local function read(group, axis)
+    if not ui_mcm or not ui_mcm.get then return end
+    local value = tonumber(ui_mcm.get("tetris_inventory/" .. group .. "_" .. axis))
+    if value and value > 0 then return value end
+end
+
+function section_dimension(section, axis)
+    if section_keys[section] then return read(section, axis) end
+end
+
+function default_dimension(box, axis)
+    return read(box and "boxes" or "backpacks", axis)
+end
+
+function on_mcm_load()
+    local options = {
+        {id = "intro", type = "desc", text = "ui_mcm_tetris_inventory_intro", clr = {255, 210, 210, 210}},
+    }
+    local function dimensions(id)
+        options[#options + 1] = {id = id .. "_columns", type = "track", val = 2, def = 0, min = 0, max = 10, step = 1}
+        options[#options + 1] = {id = id .. "_rows", type = "track", val = 2, def = 0, min = 0, max = 14, step = 1}
+    end
+    dimensions("backpacks")
+    dimensions("boxes")
+    options[#options + 1] = {id = "stock", type = "desc", text = "ui_mcm_tetris_inventory_stock", clr = {255, 210, 210, 210}}
+    for _, section in ipairs(sections) do dimensions(section) end
+    return {id = "tetris_inventory", sh = true, gr = options}
+end

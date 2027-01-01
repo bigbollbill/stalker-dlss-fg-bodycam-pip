@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="ui_mcm_menu_tetris_inventory"><text>Tetris Inventory</text></string>
+    <string id="ui_mcm_tetris_inventory_intro"><text>Interior grid size in cells. Zero uses the configured size. Changes apply when the inventory refreshes. Items that no longer fit remain available below the grid.</text></string>
+    <string id="ui_mcm_tetris_inventory_stock"><text>Stock backpack overrides</text></string>
+    <string id="ui_mcm_tetris_inventory_backpacks_columns"><text>Default backpack columns</text></string>
+    <string id="ui_mcm_tetris_inventory_backpacks_rows"><text>Default backpack rows</text></string>
+    <string id="ui_mcm_tetris_inventory_boxes_columns"><text>Default static box columns</text></string>
+    <string id="ui_mcm_tetris_inventory_boxes_rows"><text>Default static box rows</text></string>
+    <string id="ui_mcm_tetris_inventory_equ_small_pack_columns"><text>Small pack columns</text></string>
+    <string id="ui_mcm_tetris_inventory_equ_small_pack_rows"><text>Small pack rows</text></string>
+    <string id="ui_mcm_tetris_inventory_equ_small_military_pack_columns"><text>Small military pack columns</text></string>
+    <string id="ui_mcm_tetris_inventory_equ_small_military_pack_rows"><text>Small military pack rows</text></string>
+    <string id="ui_mcm_tetris_inventory_equ_military_pack_columns"><text>Military pack columns</text></string>
+    <string id="ui_mcm_tetris_inventory_equ_military_pack_rows"><text>Military pack rows</text></string>
+    <string id="ui_mcm_tetris_inventory_equ_tourist_pack_columns"><text>Tourist pack columns</text></string>
+    <string id="ui_mcm_tetris_inventory_equ_tourist_pack_rows"><text>Tourist pack rows</text></string>
+    <string id="ui_mcm_tetris_inventory_kit_hunt_columns"><text>Hunting kit columns</text></string>
+    <string id="ui_mcm_tetris_inventory_kit_hunt_rows"><text>Hunting kit rows</text></string>
+</string_table>
