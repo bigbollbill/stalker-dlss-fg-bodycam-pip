@@ -1,0 +1,38 @@
+{
+  "5c0e746986f7741453628fe5": {
+    "_id": "5c0e746986f7741453628fe5",
+    "_name": "item_equipment_rig_tv110",
+    "_parent": "5448e5284bdc2dcb718b4567",
+    "_props": {
+      "Width": 4,
+      "Height": 3,
+      "RigLayoutName": "TV-110",
+      "BlocksArmorVest": true,
+      "Grids": [
+        {
+          "_name": "1",
+          "_props": {
+            "cellsH": 1,
+            "cellsV": 3,
+            "filters": [{ "Filter": ["54009119af1c881c07000029"], "ExcludedFilter": ["5448bf274bdc2dfc2f8b456a"] }]
+          }
+        },
+        {
+          "_name": "2",
+          "_props": {
+            "cellsH": 2,
+            "cellsV": 2,
+            "filters": [{ "Filter": ["54009119af1c881c07000029"], "ExcludedFilter": ["5448bf274bdc2dfc2f8b456a"] }]
+          }
+        }
+      ],
+      "Slots": [
+        {
+          "_name": "Front_plate",
+          "_required": false,
+          "_props": { "filters": [{ "Filter": ["656f9d5900d62bcd2e02407c"] }] }
+        }
+      ]
+    }
+  }
+}

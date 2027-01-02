@@ -1,0 +1,51 @@
+{
+  "data": {
+    "itemCategories": {
+      "54009119af1c881c07000029": { "normalizedName": "item" },
+      "5448bf274bdc2dfc2f8b456a": { "normalizedName": "port-container" }
+    },
+    "items": {
+      "544a5caa4bdc2d1a388b4568": {
+        "id": "544a5caa4bdc2d1a388b4568",
+        "normalizedName": "crye-precision-avs-plate-carrier-ranger-green",
+        "name": "544a5caa4bdc2d1a388b4568 Name",
+        "width": 3,
+        "height": 4,
+        "types": ["armor", "rig", "wearable"],
+        "properties": {
+          "class": 4,
+          "capacity": 16,
+          "grids": [
+            {
+              "width": 1,
+              "height": 2,
+              "filters": {
+                "allowedCategories": ["54009119af1c881c07000029"],
+                "allowedItems": [],
+                "excludedCategories": ["5448bf274bdc2dfc2f8b456a"],
+                "excludedItems": []
+              }
+            },
+            {
+              "width": 2,
+              "height": 2,
+              "filters": {
+                "allowedCategories": ["54009119af1c881c07000029"],
+                "allowedItems": [],
+                "excludedCategories": ["5448bf274bdc2dfc2f8b456a"],
+                "excludedItems": []
+              }
+            }
+          ],
+          "armorSlots": [
+            {
+              "nameId": "Front_plate",
+              "zones": ["Armor Zone Plate_Granit_SAPI_chest"],
+              "allowedPlates": ["656f9d5900d62bcd2e02407c"]
+            }
+          ]
+        }
+      }
+    }
+  }
+}
