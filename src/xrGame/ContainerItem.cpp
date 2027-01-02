@@ -25,7 +25,14 @@ bool TetrisCanAcquireItem(CActor& actor, CGameObject& item)
 		return true;
 
 	auto* backpack = smart_cast<CBackpack*>(&item);
-	return backpack && backpack->SupportsContents() && actor.inventory().CanPutInSlot(backpack, BACKPACK_SLOT);
+	if (backpack && backpack->SupportsContents() && backpack->BaseSlot() == BACKPACK_SLOT &&
+		actor.inventory().CanPutInSlot(backpack, BACKPACK_SLOT))
+		return true;
+
+	auto* inventory_item = smart_cast<CInventoryItem*>(&item);
+	return inventory_item && inventory_item->BaseSlot() == CUSTOM_SLOT_2 &&
+		actor.inventory().LastSlot() >= CUSTOM_SLOT_2 &&
+		actor.inventory().CanPutInSlot(inventory_item, CUSTOM_SLOT_2);
 }
 
 u16 TetrisPickupSlot(CActor& actor, CInventoryItem& item)

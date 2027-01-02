@@ -1,51 +1,45 @@
-local panel_style = { a = 235, r = 166, g = 160, b = 143 }
-local caption_style = [[font="letterica16" align="l" r="218" g="211" b="187"]]
-local captions = {
-    { slot = 3, text = "Primary" },
-    { slot = 2, text = "Secondary" },
-    { slot = 12, text = "Helmet" },
-    { slot = 13, text = "Backpack" },
-    { slot = 8, text = "PDA" },
-    { slot = 9, text = "Device" },
-}
-
-local function set_caption(xml, selector, text, x, y)
-    local parent = xml:query(selector)[1]
-    if not parent then return end
-
-    local position = { x = x, y = y }
-    local label = xml:query(selector .. " > text")[1]
-    if label then
-        xml:setElementAttr(label, position)
-        xml:setText(label, text)
-    else
-        xml:insertFromXMLString(
-            string.format('<text %s x="%d" y="%d">%s</text>', caption_style, x, y, text),
-            parent
-        )
-    end
+local function first(xml, path)
+    local nodes = xml:query(path)
+    return nodes and nodes[1]
 end
 
-local function tint_background(xml, selector)
-    local texture = xml:query(selector .. " > background > texture")[1]
-    if not texture then return end
-    xml:setElementAttr(texture, panel_style)
+local function place(xml, path, attrs)
+    local node = first(xml, path)
+    if node then xml:setElementAttr(node, attrs) end
+    return node
+end
+
+local function caption(xml, path, width, text)
+    local node = first(xml, path)
+    if not node or not text then return end
+    xml:insertFromXMLString(string.format([[
+        <txt x="3" y="1" width="%d" height="14">
+            <text a="210" align="l" vert_align="t" font="letterica16">%s</text>
+        </txt>
+    ]], math.max(20, width - 6), text), node)
 end
 
 local function patch_inventory(filename, xml)
     if filename ~= [[ui\ui_inventory.xml]] and filename ~= [[ui\ui_inventory_16.xml]] then return end
 
-    local equipment = xml:query("equipment")[1]
-    local player = xml:query("player")[1]
-    local npc = xml:query("npc")[1]
-    local trash = xml:query("npc > trash")[1]
-    if not equipment or not player or not npc or not trash then
+    local equipment = first(xml, "equipment")
+    local player = first(xml, "player")
+    local npc = first(xml, "npc")
+    local trash = first(xml, "npc > trash")
+    local cont_equ = first(xml, "cont_equ")
+    if not equipment or not player or not npc or not trash or not cont_equ then
         printf("[Tetris inventory] XML layout skipped: missing stock widgets in %s", filename)
         return
     end
 
-    -- The ordinary top-level upgrade panel shares a tag name with the tiny
-    -- upgrade indicators inside equipment cells. Find it by its background.
+    local screen_width = 1024
+    local inventory_width = math.floor(screen_width * 2 / 3)
+    local loot_width = screen_width - inventory_width
+    local stores_x = 278
+    local stores_width = inventory_width - stores_x - 12
+    local stock_player = xml:getElementAttr(player)
+    local stock_npc = xml:getElementAttr(npc)
+
     local upgrade
     for _, node in ipairs(xml:query("upgrade")) do
         if tonumber(xml:getElementAttr(node).height) == 768 then
@@ -54,50 +48,107 @@ local function patch_inventory(filename, xml)
         end
     end
 
-    local equipment_width = tonumber(xml:getElementAttr(equipment).width)
-    local player_x = tonumber(xml:getElementAttr(player).x)
-    local center_width = equipment_width and player_x and player_x - equipment_width
-    if not center_width or center_width < 260 then
-        printf("[Tetris inventory] XML layout skipped: invalid panel geometry in %s", filename)
-        return
+    xml:setElementAttr(equipment, { x = 0, width = inventory_width })
+    xml:setElementAttr(npc, { x = inventory_width, width = loot_width })
+    if upgrade then xml:setElementAttr(upgrade, { x = inventory_width, width = loot_width }) end
+    xml:setElementAttr(trash, { x = inventory_width + 8, y = 702, width = loot_width - 16, height = 48 })
+
+    local background = first(xml, "equipment > background")
+    if background then xml:setElementAttr(background, { width = inventory_width }) end
+    local background_texture = first(xml, "equipment > background > texture")
+    if background_texture then xml:setElementAttr(background_texture, { a = 0 }) end
+
+    xml:setElementAttr(cont_equ, { x = 0, y = 0, width = 270, height = 490 })
+    place(xml, "cont_equ > scroll", { width = 270, height = 490 })
+    place(xml, "cont_equ > st", { width = 270, height = 490 })
+
+    local cells = {
+        { "equipment > cont_equ > cell_5", 6, 6, 78, 44, "Binocular" },
+        { "equipment > cont_equ > cell_10", 90, 6, 78, 44, "Torch" },
+        { "equipment > cont_equ > cell_12", 174, 6, 88, 96, "Helmet" },
+        { "equipment > cont_equ > cell_9", 6, 54, 78, 42, "Detector" },
+        { "equipment > cont_equ > cell_8", 90, 54, 78, 42, "PDA" },
+        { "equipment > cont_equ > cell_7", 78, 104, 100, 130, "Armor" },
+        { "equipment > cont_equ > cell_3", 6, 242, 156, 70, "Primary" },
+        { "equipment > cont_equ > cell_2", 168, 242, 94, 88, "Pistol" },
+        { "equipment > cont_equ > cell_1", 112, 330, 70, 42, "Knife" },
+        { "equipment > cont_equ > cell_4", 186, 330, 40, 42, "Grenade" },
+        { "equipment > cont_equ > cell_6", 112, 376, 40, 42, "Bolt" },
+        { "equipment > cont_equ > cell_13", 156, 376, 108, 64, "Backpack" },
+    }
+    for _, cell in ipairs(cells) do
+        place(xml, cell[1], { x = cell[2], y = cell[3], width = cell[4], height = cell[5] })
+        caption(xml, cell[1], cell[4], cell[6])
     end
 
-    -- These are the actual widgets initialized by UIInventory:InitControls.
-    -- Equipment, partner/repair, and player storage retain separate columns.
-    xml:setElementAttr(equipment, { x = 0 })
-    xml:setElementAttr(npc, { x = equipment_width, width = center_width })
-    if upgrade then xml:setElementAttr(upgrade, { x = equipment_width }) end
-    xml:setElementAttr(trash, { x = equipment_width + 12, y = 702, width = center_width - 24, height = 48 })
+    place(xml, "equipment > cont_equ > cell_11", { x = 190, y = -1000, width = 73, height = 47 })
+    place(xml, "equipment > cont_equ > blocker_12", { x = 173, y = 5, width = 90, height = 98 })
+    place(xml, "equipment > cont_equ > blocker_13", { x = 155, y = 375, width = 110, height = 66 })
+    place(xml, "equipment > cont_equ > cell_3 > pic", { heading = 0 })
+
+    xml:insertFromXMLString([[
+        <cell_14 x="0" y="-1000" width="1" height="1" stretch="1">
+            <texture>ui_item_picker_background</texture>
+            <pic stretch="1" align="c" alignment="c"/>
+            <highlight stretch="1">
+                <texture>ui_inGame2_helmet_highlighter</texture>
+            </highlight>
+        </cell_14>
+        <cell_15 x="6" y="330" width="100" height="150" stretch="1">
+            <texture>ui_item_picker_background</texture>
+            <pic stretch="1" align="c" alignment="c"/>
+            <highlight stretch="1">
+                <texture>ui_inGame2_helmet_highlighter</texture>
+            </highlight>
+            <txt x="3" y="1" width="94" height="14">
+                <text a="210" align="l" vert_align="t" font="letterica16">Rig</text>
+            </txt>
+        </cell_15>
+    ]], cont_equ)
+
+    place(xml, "equipment > cont_quick", { x = stores_x + 8, y = 180, width = 253, height = 54 })
+    place(xml, "equipment > cont_belt", { x = stores_x, y = 242, width = 273, height = 50 })
+    place(xml, "equipment > cont_picker", { x = stores_x + 8, y = 608, width = stores_width - 8, height = 100 })
+    place(xml, "equipment > sorter", { x = stores_x + 8, y = 720 })
+    place(xml, "equipment > actor_state_info", { x = 0, y = 490, width = 274, height = 190 })
+
     xml:insertFromXMLString(string.format([[
-        <tetris_pack_panel x="%d" y="114" width="%d" height="216" stretch="1">
-            <texture a="245" r="26" g="26" b="22">ui_inGame2_white_rect</texture>
-            <text %s x="0" y="-24">Backpack</text>
+        <tetris_pack_back x="%d" y="300" width="%d" height="300" stretch="1">
+            <texture>ui_item_picker_background</texture>
+            <text font="letterica16" align="l" x="10" y="6">Backpack</text>
+        </tetris_pack_back>
+        <tetris_pack_panel x="%d" y="324" width="%d" height="260" stretch="1">
+            <texture a="0">ui_inGame2_white_rect</texture>
         </tetris_pack_panel>
+        <tetris_box_panel x="%d" y="140" width="%d" height="520" stretch="1">
+            <texture a="0">ui_inGame2_white_rect</texture>
+        </tetris_box_panel>
+        <tetris_rig_back x="%d" y="6" width="%d" height="168" stretch="1">
+            <texture>ui_item_picker_background</texture>
+            <text font="letterica16" align="l" x="10" y="6">Tactical rig</text>
+        </tetris_rig_back>
+        <tetris_rig_panel x="%d" y="28" width="%d" height="140" stretch="1">
+            <texture a="0">ui_inGame2_white_rect</texture>
+        </tetris_rig_panel>
         <tetris_inner_header x="0" y="-25" width="260" height="25" stretch="1">
-            <texture a="255" r="49" g="46" b="38">ui_inGame2_white_rect</texture>
-            <text %s x="8" y="4">Nested backpack</text>
+            <texture>ui_item_picker_background</texture>
+            <text font="letterica16" align="l" x="8" y="4">Nested backpack</text>
             <close x="236" y="0" width="24" height="25" stretch="1">
-                <texture a="255" r="77" g="67" b="54">ui_inGame2_white_rect</texture>
-                <text %s x="6" y="4">X</text>
+                <texture>ui_inGame2_inventory_button</texture>
+                <text font="letterica16" align="c" x="6" y="4">X</text>
             </close>
         </tetris_inner_header>
-    ]], equipment_width + 12, center_width - 24, caption_style, caption_style, caption_style))
+        <tetris_stock player_x="%s" player_y="%s" player_w="%s" player_h="%s" npc_x="%s" npc_y="%s" npc_w="%s" npc_h="%s"/>
+    ]], stores_x, stores_width,
+        stores_x + 8, stores_width - 8,
+        inventory_width + 8, loot_width - 16,
+        stores_x, stores_width,
+        stores_x + 8, stores_width - 8,
+        stock_player.x, stock_player.y, stock_player.width, stock_player.height,
+        stock_npc.x, stock_npc.y, stock_npc.width, stock_npc.height))
 
-    tint_background(xml, "equipment")
-    tint_background(xml, "player")
-    tint_background(xml, "npc")
-    tint_background(xml, "upgrade")
-
-    -- This reserved position has no equipment cell or slot mapping. In the
-    -- stock equipment panel it fits between Quick Use and the artifact belt.
-    set_caption(xml, "equipment > background", "Rig", 14, 487)
-    set_caption(xml, "npc > trash", "Drop item here", 12, 15)
-    for _, entry in ipairs(captions) do
-        set_caption(xml, "cont_equ > cell_" .. entry.slot, entry.text, 4, 2)
-    end
-
-    printf("[Tetris inventory] Replaced inventory widgets in %s: equipment x=0, activity x=%d, storage x=%d",
-        filename, equipment_width, player_x)
+    printf("[Tetris inventory] Laid out inventory widgets in %s: inventory width=%d, loot x=%d",
+        filename, inventory_width, inventory_width)
 end
 
 function on_xml_read()

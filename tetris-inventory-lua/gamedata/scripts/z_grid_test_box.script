@@ -222,7 +222,7 @@ local function reserve(menu, obj, target)
 end
 
 function on_game_start()
-    if hooked then return end
+    if hooked or z_tetris_backpack_inventory.uses_static_boxes then return end
     local menu = ui_inventory.UIInventory
     local reset, refresh = menu.Reset, menu.LMode_RefreshInventories
     local move, drag, take_all = menu.Action_Move, menu.On_CC_DragDrop, menu.LMode_TakeAll
