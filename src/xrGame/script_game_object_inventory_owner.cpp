@@ -443,6 +443,11 @@ static bool tetris_endpoint_accessible(CGameObject& object, CActor& actor)
 	if (const auto* box = smart_cast<CInventoryBox*>(&object))
 		return !box->closed() && box->can_take() && !box->getDestroy() &&
 			box->Position().distance_to_sqr(actor.Position()) <= 16.f;
+	if (&object == &actor)
+		return actor.g_Alive() && !actor.getDestroy();
+	if (smart_cast<CInventoryOwner*>(&object) && !smart_cast<CContainerItem*>(&object))
+		return !object.getDestroy() &&
+			object.Position().distance_to_sqr(actor.Position()) <= 16.f;
 	return tetris_pack_accessible(object, actor);
 }
 
@@ -520,12 +525,17 @@ static bool tetris_transfer(CGameObject* from, CGameObject* to, CInventoryItem* 
 
 bool CScriptGameObject::TetrisBackpackMove(CScriptGameObject* item, bool into_backpack)
 {
-	if (!into_backpack || !item || !strstr(Core.Params, "-dbg") ||
-		(TetrisBackpackItemCount() < 0 && TetrisBoxItemCount() < 0))
+	if (!into_backpack || !item || !strstr(Core.Params, "-dbg"))
 		return false;
 
 	auto* actor = Actor();
 	auto& destination = object();
+	const bool destination_container =
+		TetrisBackpackItemCount() >= 0 || TetrisBoxItemCount() >= 0;
+	const bool destination_owner = smart_cast<CInventoryOwner*>(&destination) != nullptr;
+	if (!destination_container && !destination_owner)
+		return false;
+
 	auto& child = item->object();
 	auto* inventory_item = smart_cast<CInventoryItem*>(&child);
 	auto* source = smart_cast<CGameObject*>(child.H_Parent());
@@ -537,6 +547,8 @@ bool CScriptGameObject::TetrisBackpackMove(CScriptGameObject* item, bool into_ba
 		return false;
 	if (source == actor ? inventory_item->m_pInventory != &actor->inventory() :
 		!tetris_endpoint_accessible(*source, *actor))
+		return false;
+	if (smart_cast<CActor*>(&destination) && !actor->inventory().CanTakeItem(inventory_item))
 		return false;
 	return tetris_transfer(source, &destination, inventory_item);
 }

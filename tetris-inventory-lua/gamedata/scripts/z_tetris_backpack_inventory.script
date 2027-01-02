@@ -23,8 +23,49 @@ local function is_rig(item)
     return item and (item:section() == rig_section or SYS_GetParam(1, item:section(), "tetris_rig"))
 end
 
+local function is_box(item)
+    return item and item.tetris_box_item_count and item:tetris_box_item_count() >= 0
+end
+
+local function container_count(item)
+    if not item then return -1 end
+    if item.tetris_box_item_count then
+        local box_count = item:tetris_box_item_count()
+        if box_count >= 0 then return box_count end
+    end
+    if item.tetris_backpack_item_count then
+        return item:tetris_backpack_item_count()
+    end
+    return -1
+end
+
+local function container_iterate(item)
+    if is_box(item) then return item.iterate_inventory_box end
+    return item and item.tetris_backpack_iterate
+end
+
+local function container_move(container, item)
+    return container and item and container.tetris_backpack_move and container:tetris_backpack_move(item, true)
+end
+
+local function container_equip(container, item, slot, belt)
+    return container and item and container.tetris_backpack_equip and container:tetris_backpack_equip(item, slot, belt)
+end
+
+local function container_drop(container, item)
+    return container and item and container.tetris_backpack_drop and container:tetris_backpack_drop(item)
+end
+
+local function container_use(container, item)
+    return container and item and container.tetris_backpack_use and container:tetris_backpack_use(item)
+end
+
+local function container_nesting(container)
+    return container and container.tetris_backpack_nesting and container:tetris_backpack_nesting()
+end
+
 local function is_container(item)
-    return item and item.tetris_backpack_item_count and item:tetris_backpack_item_count() >= 0
+    return item and not is_box(item) and container_count(item) >= 0
 end
 
 local function is_pack(item)
@@ -62,22 +103,17 @@ local function rig_pane_id(pocket_id)
     return rig_prefix .. pocket_id
 end
 
-local function is_box(item)
-    return item and item.tetris_box_item_count and item:tetris_box_item_count() >= 0
-end
-
 local function active_box(menu)
     local partner = menu.mode == "loot" and menu.npc_is_box and menu:GetPartner()
     if is_box(partner) then return partner end
 end
 
 local function storage_screen(menu)
-    return menu.mode == "inventory" or active_box(menu) ~= nil
+    return menu.mode == "inventory" or menu.mode == "loot" or menu.mode == "repair"
 end
 
 local function item_count(container)
-    if is_box(container) then return container:tetris_box_item_count() end
-    return container:tetris_backpack_item_count()
+    return container_count(container)
 end
 
 local function grid_size(pack)
@@ -111,8 +147,7 @@ local function collect(owner, iterate)
 end
 
 local function container_items(container)
-    local iterate = is_box(container) and container.iterate_inventory_box or container.tetris_backpack_iterate
-    return collect(container, iterate)
+    return collect(container, container_iterate(container))
 end
 
 local function footprint(item)
@@ -312,7 +347,7 @@ local function store(pack, item, anchors, x, y, pocket_id)
             end
         end
         if not target then return false, "no pocket space" end
-        if not pack:tetris_backpack_move(item, true) then return false, "engine rejected transfer" end
+        if not container_move(pack, item) then return false, "engine rejected transfer" end
         areas[item:id()] = target
         return true, nil, areas
     end
@@ -328,7 +363,7 @@ local function store(pack, item, anchors, x, y, pocket_id)
         target = first_fit(layout, areas, w, h)
     end
     if not target then return false, "no grid space" end
-    if not pack:tetris_backpack_move(item, true) then return false, "engine rejected transfer" end
+    if not container_move(pack, item) then return false, "engine rejected transfer" end
     areas[item:id()] = target
     return true, nil, areas
 end
@@ -375,7 +410,10 @@ end
 local function route_loose_items()
     if not next(pending_ruck) then return end
     -- Let stock loot and trade complete their own inventory updates first.
-    if active_menu and active_menu:IsShown() and active_menu.mode ~= "inventory" then return end
+    if active_menu and active_menu:IsShown() and active_menu.mode ~= "inventory" and
+        active_menu.mode ~= "loot" and active_menu.mode ~= "repair" and active_menu.mode ~= "trade" then
+        return
+    end
     local pack = equipped_pack()
     if not pack then
         for _, item in ipairs(collect(db.actor, db.actor.iterate_ruck)) do
@@ -386,7 +424,7 @@ local function route_loose_items()
         pending_ruck = {}
         return
     end
-    if not pack.tetris_backpack_nesting then return end
+    if not container_nesting(pack) then return end
     local contents = container_items(pack)
     if #contents ~= item_count(pack) then return end
 
@@ -580,7 +618,7 @@ local function show_pane(menu, id, pack, cell_size)
         pane.tetris_owner_id = pack:id()
         pane.tetris_areas = read_layout(pack, items)
         save_layout(pack, items, pane.tetris_areas)
-        pane.tetris_nesting = pack.tetris_backpack_nesting and pack:tetris_backpack_nesting()
+        pane.tetris_nesting = container_nesting(pack)
         while #pane.grid < pane.tetris_size.rows do pane:Grow() end
         pane:Reinit(items)
     end
@@ -698,12 +736,53 @@ local function frame_slot_cells(menu)
     if not cc then return end
     for slot = 1, 15 do
         local cell = cc.cell[slot]
-        if cell and cell.cell and slot ~= 11 then
+        if cell and cell.cell and slot ~= 11 and slot ~= 14 then
             cell.cell:InitTexture("ui_item_picker_background")
             cell.cell:SetStretchTexture(true)
             cell.cell:Show(true)
         end
     end
+end
+
+local function restore_status_icons(menu)
+    if not menu.stat or not menu.xml or menu.tetris_status_icons then return end
+    for name, stat in pairs(menu.stat) do
+        if stat.ico_base then
+            local ok, normal = pcall(function()
+                return menu.xml:InitStatic("equipment:actor_state_info:icon:normal", stat.ico_base)
+            end)
+            if ok and normal then
+                normal:InitTexture("ui_inGame2_inv_state_" .. name)
+                normal:Show(true)
+                stat.tetris_ico_def = normal
+            end
+        end
+    end
+    menu.tetris_status_icons = true
+end
+
+local function patch_rig_slot_hover(menu)
+    local cc = menu.CC and menu.CC.actor_equ
+    if not cc or cc.tetris_rig_hover then return end
+    local update_cc = cc.Update
+    cc.Update = function(container, item_info, no_info, hide)
+        local found = update_cc(container, item_info, no_info, hide)
+        if hide or found then return found end
+        local ci = container.cell[rig_slot]
+        if not (container:IsCursorOverWindow() and ci and ci:IsCursorOverWindow()
+            and (ci.manual or ci:IsShown()) and container:IsCellVisible(ci)) then
+            return found
+        end
+        if no_info or (container.hold and container.hold.ico and container.hold.ico:IsShown()) then
+            if item_info then item_info:Update() end
+        elseif item_info and not container.disable_info and ci:IsShown() then
+            local obj = ci.ID and level.object_by_id(ci.ID)
+            item_info:Update(obj, ci.section, ci.flags)
+        end
+        container:On_Hover(rig_slot)
+        return true
+    end
+    cc.tetris_rig_hover = true
 end
 
 local function apply_screen_layout(menu)
@@ -756,13 +835,18 @@ local function apply_screen_layout(menu)
     end
 end
 
+local function player_storage_screen(menu)
+    return menu.mode == "inventory" or menu.mode == "loot" or menu.mode == "repair"
+end
+
 local function refresh(menu)
     local inventory = menu.mode == "inventory"
+    local player_storage = player_storage_screen(menu)
     apply_screen_layout(menu)
     frame_slot_cells(menu)
-    show_area_backs(menu, inventory)
+    show_area_backs(menu, player_storage)
     local box = active_box(menu)
-    local pack = (inventory or box) and equipped_pack()
+    local pack = player_storage and equipped_pack()
     local cell_size
     if pack then
         local columns = grid_size(pack).columns
@@ -774,7 +858,7 @@ local function refresh(menu)
     end
     show_pane(menu, box_id, box, cell_size)
     show_pane(menu, pane_id, pack, cell_size)
-    show_rig(menu, inventory and equipped_rig() or nil)
+    show_rig(menu, player_storage and equipped_rig() or nil)
     local equipped = menu.CC[pane_id]
     if equipped and pack then
         local pos = equipped.tetris_initial_pos
@@ -799,10 +883,10 @@ local function refresh(menu)
             item:name() ~= pane.tetris_pack_name or (pack and item:id() == pack:id()) then
             close_floating_pane(menu, index)
         else
-            show_pane(menu, id, inventory and item)
+            show_pane(menu, id, player_storage and item)
         end
     end
-    if inventory then
+    if player_storage and menu.CC.actor_bag then
         menu.CC.actor_bag:Show(false)
     end
 end
@@ -871,7 +955,8 @@ local function can_drop(pane, item, source, x, y)
     if source == pane.ID then
         return fits(layout, pane.tetris_areas, x, y, w, h, item:id())
     end
-    return (backpack_pane(source) or source == "actor_bag" or source == "actor_equ" or source == "actor_belt") and
+    return (backpack_pane(source) or source == "actor_bag" or source == "actor_equ" or
+        source == "actor_belt" or source == "npc_bag") and
         item:id() ~= pane.tetris_owner_id and (not is_container(item) or pane.tetris_nesting) and
         not SYS_GetParam(1, item:section(), "quest_item") and fits(layout, pane.tetris_areas, x, y, w, h)
 end
@@ -901,7 +986,8 @@ local function update_preview(menu)
     local item = source:GetObj(hold.idx)
     if not item then return end
     local from = menu:Picker_Ownership(source.ID, hold.idx, item)
-    if not backpack_pane(from) and from ~= "actor_bag" and from ~= "actor_equ" and from ~= "actor_belt" then return end
+    if not backpack_pane(from) and from ~= "actor_bag" and from ~= "actor_equ" and
+        from ~= "actor_belt" and from ~= "npc_bag" then return end
     local x, y = drop_cell(pane)
     local target = hovered_backpack(pane, item)
     local area = target and pane.tetris_areas[target:id()]
@@ -976,6 +1062,13 @@ function on_game_start()
         active_menu = self
         self.tetris_window_drag = nil
         reset(self, obj)
+        if self.CC.actor_equ and not self.CC.actor_equ.cell[14] then
+            pcall(function()
+                self.CC.actor_equ:AddItemManual(nil, nil, 14)
+                local dummy = self.CC.actor_equ.cell[14]
+                if dummy and dummy.cell then dummy.cell:Show(false) end
+            end)
+        end
         if not self.slot_cell[rig_slot] then
             self.slot_cell[rig_slot] = { rig_slot }
             if self.CC.actor_equ and not self.CC.actor_equ.cell[rig_slot] then
@@ -991,6 +1084,8 @@ function on_game_start()
             end
         end
         if self.mode == "inventory" then migrate_ruck() end
+        patch_rig_slot_hover(self)
+        restore_status_icons(self)
         apply_screen_layout(self)
         frame_slot_cells(self)
         refresh(self)
@@ -1090,7 +1185,7 @@ function on_game_start()
             menu:SetHint("Equip a backpack before taking items")
             return false
         end
-        if pane.tetris_owner:tetris_backpack_equip(item, slot, belt) then
+        if container_equip(pane.tetris_owner, item, slot, belt) then
             menu:On_Item_Update()
             refresh(menu)
             return true
@@ -1104,11 +1199,21 @@ function on_game_start()
 
     local function equip_default(menu, item, pane)
         if IsArtefact(item) then return equip(menu, item, pane, 0, true) end
-        local base = (SYS_GetParam(2, item:section(), "slot") or -1) + 1
+        local base = is_rig(item) and rig_slot or ((SYS_GetParam(2, item:section(), "slot") or -1) + 1)
         for _, slot in ipairs(menu.slot_cell[base] or {}) do
             if not db.actor:item_in_slot(slot) then return equip(menu, item, pane, slot, false) end
         end
         menu:SetHint("Choose a free compatible equipment slot")
+    end
+
+    local function can_equip_item(menu, item)
+        if not item or not db.actor then return false end
+        if IsArtefact(item) then return true end
+        local base = is_rig(item) and rig_slot or ((SYS_GetParam(2, item:section(), "slot") or -1) + 1)
+        for _, slot in ipairs(menu.slot_cell[base] or {}) do
+            if not db.actor:item_in_slot(slot) then return true end
+        end
+        return false
     end
 
     menu_class.Tetris_OpenPack = function(self, id)
@@ -1138,7 +1243,7 @@ function on_game_start()
             end
         end
         printf("[Tetris inventory] %s carried backpack id=%d items=%d",
-            open and "Opened" or "Closed", id, item:tetris_backpack_item_count())
+            open and "Opened" or "Closed", id, container_count(item))
         refresh(self)
     end
     menu_class.Tetris_DropItem = function(self, id, bag)
@@ -1146,7 +1251,7 @@ function on_game_start()
         if not item then return end
         if not backpack_pane(bag) then return self:Action_Drop(item, bag) end
         local pane = self.CC[bag]
-        if pane and pane.tetris_owner and pane.tetris_owner:tetris_backpack_drop(item) then
+        if pane and pane.tetris_owner and container_drop(pane.tetris_owner, item) then
             self:On_Item_Update()
         end
     end
@@ -1159,19 +1264,25 @@ function on_game_start()
         local item = level.object_by_id(id)
         local pane = self.CC[bag]
         local pack = pane and pane.tetris_owner
-        if item and pack and pack.tetris_backpack_use and self:Cond_Use(item, bag) then
-            if pack:tetris_backpack_use(item) then
+        if item and pack and self:Cond_Use(item, bag) then
+            if container_use(pack, item) then
                 self:On_Item_Update()
                 refresh(self)
             end
         end
     end
 
+    menu_class.Tetris_UnequipItem = function(self, id, bag)
+        local item = level.object_by_id(id)
+        if item then self:Action_UnEquip(item, bag) end
+    end
+
     local right_click = menu_class.On_CC_Mouse2
     menu_class.On_CC_Mouse2 = function(self, bag, index)
         local item = self.CC[bag]:GetObj(index)
+        local rig_slot_click = bag == "actor_equ" and is_rig(item)
         if not item or not storage_screen(self) or
-            (not backpack_pane(bag) and not is_pack(item)) then
+            (not backpack_pane(bag) and not is_pack(item) and not rig_slot_click) then
             return right_click(self, bag, index)
         end
         local actions, labels, params = {}, {}, {}
@@ -1183,14 +1294,18 @@ function on_game_start()
             local pane = self.CC[floating_prefix .. item:id()]
             option("Tetris_OpenPack", pane and pane.tetris_open and "Close backpack" or "Open backpack")
         end
-        if bag == box_id then
+        if rig_slot_click then
+            option("Tetris_UnequipItem", "Unequip")
+        elseif bag == box_id then
             if outer then option("Tetris_TakeBoxItem", "st_move_to_bag") end
-            if (outer or is_pack(item)) and self:Cond_Equip(item, "actor_bag") then
-                option("Tetris_EquipItem", self:Name_Equip(item, "actor_bag"))
+            if (outer or is_pack(item) or is_rig(item)) and can_equip_item(self, item) then
+                option("Tetris_EquipItem", is_rig(item) and "Equip" or self:Name_Equip(item, "actor_bag"))
             end
         elseif backpack_pane(bag) then
             if self:Cond_Use(item, bag) then option("Tetris_UseItem", "st_use") end
-            if self:Cond_Equip(item, "actor_bag") then option("Tetris_EquipItem", self:Name_Equip(item, "actor_bag")) end
+            if can_equip_item(self, item) then
+                option("Tetris_EquipItem", is_rig(item) and "Equip" or self:Name_Equip(item, "actor_bag"))
+            end
             if self:Cond_Unload(item, bag) then option("Action_Unload", "st_unload_magazine") end
             if self:Cond_Detach_Silencer(item, bag) then option("Action_Detach_Silencer", "st_detach_silencer") end
             if self:Cond_Detach_Scope(item, bag) then option("Action_Detach_Scope", "st_detach_scope") end
@@ -1211,8 +1326,18 @@ function on_game_start()
             return
         end
         if can_acquire(pack, item) then return move_item(self, pack, item, box_id) end
-        if self:Cond_Equip(item, "actor_bag") then return equip_default(self, item, self.CC[box_id]) end
+        if can_equip_item(self, item) then return equip_default(self, item, self.CC[box_id]) end
         self:SetHint("The item does not fit in your backpack")
+    end
+
+    local mouse1 = menu_class.On_CC_Mouse1
+    menu_class.On_CC_Mouse1 = function(self, bag, index)
+        if self.mode == "repair" and backpack_pane(bag) then
+            local item = self.CC[bag] and self.CC[bag]:GetObj(index)
+            if item then self:RMode_InitItem(item, bag, index) end
+            return
+        end
+        return mouse1(self, bag, index)
     end
 
     local double_click = menu_class.On_CC_Mouse1_DB
@@ -1221,10 +1346,28 @@ function on_game_start()
         if item and bag == box_id then return self:Tetris_TakeBoxItem(item:id()) end
         local box = active_box(self)
         if box and item and bag == pane_id then return move_item(self, box, item, bag) end
+        if self.mode == "loot" and item and bag == "npc_bag" and not self.npc_is_box then
+            local pack = equipped_pack()
+            if pack and can_acquire(pack, item) then return move_item(self, pack, item, bag) end
+            if can_equip_item(self, item) then return equip_default(self, item, self.CC[pane_id] or self.CC.actor_bag) end
+            self:SetHint(pack and "The item does not fit in your backpack" or "Equip a backpack before taking items")
+            return
+        end
+        if self.mode == "loot" and item and bag == pane_id and not self.npc_is_box then
+            local npc = self:GetPartner()
+            if npc and container_move(npc, item) then
+                self:On_Item_Update()
+                refresh(self)
+            end
+            return
+        end
         if self.mode == "inventory" and item and backpack_pane(bag) then
             if is_pack(item) then return self:Tetris_OpenPack(item:id()) end
             if self:Cond_Use(item, bag) then return self:Tetris_UseItem(item:id(), bag) end
             return equip_default(self, item, self.CC[bag])
+        end
+        if self.mode == "inventory" and item and bag == "actor_equ" and is_rig(item) then
+            return self:Action_UnEquip(item, bag)
         end
         local pack = self.mode == "inventory" and equipped_pack()
         if self.mode == "inventory" and item and bag == "actor_bag" and is_rig(item) then
@@ -1255,6 +1398,67 @@ function on_game_start()
         return cond_move(self, item, from, temporary, to)
     end
 
+    local function fill_trade_bag(menu)
+        local pack = equipped_pack()
+        local bag = menu.CC and menu.CC.actor_trade_bag
+        local trade = menu.CC and menu.CC.actor_trade
+        if not pack or not bag then return end
+        for _, item in ipairs(container_items(pack)) do
+            if not bag.indx_id[item:id()] and not (trade and trade.indx_id[item:id()]) then
+                bag:AddItem(item, item:section())
+            end
+        end
+    end
+
+    local trade_reset = menu_class.TMode_ResetInventories
+    menu_class.TMode_ResetInventories = function(self, only_bags)
+        trade_reset(self, only_bags)
+        fill_trade_bag(self)
+    end
+
+    local trade_refresh = menu_class.TMode_RefreshInventories
+    menu_class.TMode_RefreshInventories = function(self)
+        trade_refresh(self)
+        fill_trade_bag(self)
+        local pack = equipped_pack()
+        local bag = self.CC.actor_trade_bag
+        local trade = self.CC.actor_trade
+        if not pack or not bag then return end
+        local present = {}
+        for _, item in ipairs(container_items(pack)) do present[item:id()] = true end
+        for id in pairs(bag.indx_id) do
+            if not present[id] and not (trade and trade.indx_id[id]) then
+                bag:RemoveItem_byID(id)
+            end
+        end
+    end
+
+    local sell = menu_class.TMode_Sell
+    menu_class.TMode_Sell = function(self)
+        local npc = self:GetPartner()
+        local basket = self.CC.actor_trade
+        if not npc or not basket then return sell(self) end
+        local tot_cost = 0
+        for idx, ci in pairs(basket.cell) do
+            tot_cost = tot_cost + basket:GetCellCost(ci)
+        end
+        tot_cost = math.floor(tot_cost)
+        if npc:money() < tot_cost then
+            return sell(self)
+        end
+        for id in pairs(basket.indx_id) do
+            local item = level.object_by_id(id)
+            if item and not container_move(npc, item) then
+                self:SetHint("The trader could not take that item")
+                return
+            end
+        end
+        db.actor:give_money(tot_cost)
+        npc:give_money(-tot_cost)
+        self:On_Item_Update()
+        fill_trade_bag(self)
+    end
+
     local buy = menu_class.TMode_Buy
     menu_class.TMode_Buy = function(self)
         local pack = equipped_pack()
@@ -1276,31 +1480,60 @@ function on_game_start()
                 areas[id] = area
             end
         end
-        return buy(self)
+        local result = buy(self)
+        refresh(self)
+        fill_trade_bag(self)
+        return result
     end
 
     local take_all, put_all = menu_class.LMode_TakeAll, menu_class.LMode_PutAll
     menu_class.LMode_TakeAll = function(self)
         local box = active_box(self)
-        if not box then return take_all(self) end
         local pack = equipped_pack()
-        if pack then
-            for _, item in ipairs(container_items(box)) do
-                if can_acquire(pack, item) then move_item(self, pack, item, box_id) end
+        if box then
+            if pack then
+                for _, item in ipairs(container_items(box)) do
+                    if can_acquire(pack, item) then move_item(self, pack, item, box_id) end
+                end
+            else
+                self:SetHint("Equip a backpack before taking items")
             end
-        else
+            return
+        end
+        if self.mode ~= "loot" then return take_all(self) end
+        if not pack then
             self:SetHint("Equip a backpack before taking items")
+            return
+        end
+        local npc = self:GetPartner()
+        if not npc then return end
+        local bag = self.CC.npc_bag
+        if not bag then return end
+        for id in pairs(bag.indx_id) do
+            local item = level.object_by_id(id)
+            if item and can_acquire(pack, item) then move_item(self, pack, item, "npc_bag") end
         end
     end
     menu_class.LMode_PutAll = function(self)
         local box = active_box(self)
-        if not box then return put_all(self) end
         local pack = equipped_pack()
-        if pack then
-            for _, item in ipairs(container_items(pack)) do
-                if can_acquire(box, item) then move_item(self, box, item, pane_id) end
+        if box then
+            if pack then
+                for _, item in ipairs(container_items(pack)) do
+                    if can_acquire(box, item) then move_item(self, box, item, pane_id) end
+                end
+            end
+            return
+        end
+        if self.mode ~= "loot" then return put_all(self) end
+        local npc = self:GetPartner()
+        if not pack or not npc then return end
+        for _, item in ipairs(container_items(pack)) do
+            if container_move(npc, item) then
+                self:On_Item_Update()
             end
         end
+        refresh(self)
     end
 
     local drag_drop = menu_class.On_CC_DragDrop
@@ -1308,9 +1541,11 @@ function on_game_start()
         if not storage_screen(self) then return drag_drop(self, from, index) end
         local pane = hovered_pane(self)
         if not pane and hovered_floating_pane(self) then return end
-        if not pane and not backpack_pane(from) then return drag_drop(self, from, index) end
-        local item = self.CC[from]:GetObj(index)
+        local item = self.CC[from] and self.CC[from]:GetObj(index)
         if not item then return end
+        if not pane and not backpack_pane(from) and not (from == "actor_equ" and is_rig(item)) then
+            return drag_drop(self, from, index)
+        end
         from = self:Picker_Ownership(from, index, item)
         if pane then
             local target = hovered_backpack(pane, item)
@@ -1339,12 +1574,30 @@ function on_game_start()
         end
 
         local source = self.CC[from]
+        if from == "actor_equ" and is_rig(item) then
+            if self.trash:IsShown() and self.trash:IsCursorOverWindow() then
+                return self:Action_Drop(item, from)
+            end
+            self:SetHint("Move the rig into the backpack")
+            return
+        end
         if not source or not source.tetris_owner then return end
         local _, slot = self.CC.actor_equ:GetCell_Focused()
         if slot then return equip(self, item, source, slot, false) end
         if self.CC.actor_belt:IsCursorOverWindow() then return equip(self, item, source, 0, true) end
         if self.trash:IsShown() and self.trash:IsCursorOverWindow() then
             return self:Tetris_DropItem(item:id(), from)
+        end
+        if self.mode == "loot" and not self.npc_is_box and self.CC.npc_bag and
+            self.CC.npc_bag:IsCursorOverWindow() then
+            local npc = self:GetPartner()
+            if npc and container_move(npc, item) then
+                self:On_Item_Update()
+                refresh(self)
+            else
+                self:SetHint("The item could not be moved")
+            end
+            return
         end
         local _, _, target = self.CC.actor_bag:GetCell_Focused()
         if target and carried_pack(target) then return move_item(self, target, item, from) end

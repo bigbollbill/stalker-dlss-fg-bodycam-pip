@@ -58,9 +58,9 @@ local function patch_inventory(filename, xml)
     local background_texture = first(xml, "equipment > background > texture")
     if background_texture then xml:setElementAttr(background_texture, { a = 0 }) end
 
-    xml:setElementAttr(cont_equ, { x = 0, y = 0, width = 270, height = 470 })
-    place(xml, "cont_equ > scroll", { width = 270, height = 470 })
-    place(xml, "cont_equ > st", { width = 270, height = 470 })
+    xml:setElementAttr(cont_equ, { x = 0, y = 0, width = 270, height = 490 })
+    place(xml, "cont_equ > scroll", { width = 270, height = 490 })
+    place(xml, "cont_equ > st", { width = 270, height = 490 })
 
     local cells = {
         { "equipment > cont_equ > cell_5", 6, 6, 78, 44, "Binocular" },
@@ -71,10 +71,10 @@ local function patch_inventory(filename, xml)
         { "equipment > cont_equ > cell_7", 78, 104, 100, 130, "Armor" },
         { "equipment > cont_equ > cell_3", 6, 242, 156, 70, "Primary" },
         { "equipment > cont_equ > cell_2", 168, 242, 94, 88, "Pistol" },
-        { "equipment > cont_equ > cell_1", 6, 336, 70, 42, "Knife" },
-        { "equipment > cont_equ > cell_4", 82, 336, 40, 42, "Grenade" },
-        { "equipment > cont_equ > cell_6", 128, 336, 40, 42, "Bolt" },
-        { "equipment > cont_equ > cell_13", 132, 386, 120, 64, "Backpack" },
+        { "equipment > cont_equ > cell_1", 112, 330, 70, 42, "Knife" },
+        { "equipment > cont_equ > cell_4", 186, 330, 40, 42, "Grenade" },
+        { "equipment > cont_equ > cell_6", 112, 376, 40, 42, "Bolt" },
+        { "equipment > cont_equ > cell_13", 156, 376, 108, 64, "Backpack" },
     }
     for _, cell in ipairs(cells) do
         place(xml, cell[1], { x = cell[2], y = cell[3], width = cell[4], height = cell[5] })
@@ -83,17 +83,24 @@ local function patch_inventory(filename, xml)
 
     place(xml, "equipment > cont_equ > cell_11", { x = 190, y = -1000, width = 73, height = 47 })
     place(xml, "equipment > cont_equ > blocker_12", { x = 173, y = 5, width = 90, height = 98 })
-    place(xml, "equipment > cont_equ > blocker_13", { x = 131, y = 385, width = 122, height = 66 })
+    place(xml, "equipment > cont_equ > blocker_13", { x = 155, y = 375, width = 110, height = 66 })
     place(xml, "equipment > cont_equ > cell_3 > pic", { heading = 0 })
 
     xml:insertFromXMLString([[
-        <cell_15 x="6" y="386" width="120" height="64" stretch="1">
+        <cell_14 x="0" y="-1000" width="1" height="1" stretch="1">
             <texture>ui_item_picker_background</texture>
             <pic stretch="1" align="c" alignment="c"/>
             <highlight stretch="1">
                 <texture>ui_inGame2_helmet_highlighter</texture>
             </highlight>
-            <txt x="3" y="1" width="114" height="14">
+        </cell_14>
+        <cell_15 x="6" y="330" width="100" height="150" stretch="1">
+            <texture>ui_item_picker_background</texture>
+            <pic stretch="1" align="c" alignment="c"/>
+            <highlight stretch="1">
+                <texture>ui_inGame2_helmet_highlighter</texture>
+            </highlight>
+            <txt x="3" y="1" width="94" height="14">
                 <text a="210" align="l" vert_align="t" font="letterica16">Rig</text>
             </txt>
         </cell_15>
