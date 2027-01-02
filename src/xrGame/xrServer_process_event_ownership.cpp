@@ -92,22 +92,23 @@ void xrServer::Process_event_ownership(NET_Packet& P, ClientID sender, u32 time,
 		auto* item = smart_cast<CGameObject*>(Level().Objects.net_Find(id_entity));
 		if (actor && item && !TetrisCanAcquireItem(*actor, *item))
 		{
-			Msg("! [Tetris inventory] Pickup refused without an equipped backpack: %u", id_entity);
+			Msg("! [Tetris inventory] Pickup refused without a free slot or worn container: %u", id_entity);
 			return;
 		}
 		auto* inventory_item = smart_cast<CInventoryItem*>(item);
 		if (actor && inventory_item)
 		{
-			auto* pack = smart_cast<CBackpack*>(actor->inventory().ItemFromSlot(BACKPACK_SLOT));
-			luabind::functor<bool> fits;
-			if (pack && pack->SupportsContents() &&
-				ai().script_engine().functor("z_tetris_backpack_inventory.can_acquire", fits) &&
-				!fits(pack->lua_game_object(), item->lua_game_object()))
+			const bool slot_first = TetrisSlotFirstItem(*inventory_item) &&
+				TetrisPickupSlot(*actor, *inventory_item) != NO_ACTIVE_SLOT;
+			if (slot_first)
+				equip_instead = P.r_eof();
+			else
 			{
-				equip_instead = P.r_eof() && TetrisPickupSlot(*actor, *inventory_item) != NO_ACTIVE_SLOT;
-				if (!equip_instead)
+				luabind::functor<bool> fits;
+				if (ai().script_engine().functor("z_tetris_backpack_inventory.can_acquire_any", fits) &&
+					!fits(item->lua_game_object()))
 				{
-					Msg("! [Tetris inventory] Pickup refused: no backpack space for %u", id_entity);
+					Msg("! [Tetris inventory] Pickup refused: no slot or container space for %u", id_entity);
 					return;
 				}
 			}

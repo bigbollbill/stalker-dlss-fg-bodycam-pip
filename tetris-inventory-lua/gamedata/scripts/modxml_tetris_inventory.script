@@ -52,6 +52,7 @@ local function patch_inventory(filename, xml)
     xml:setElementAttr(npc, { x = inventory_width, width = loot_width })
     if upgrade then xml:setElementAttr(upgrade, { x = inventory_width, width = loot_width }) end
     xml:setElementAttr(trash, { x = inventory_width + 8, y = 702, width = loot_width - 16, height = 48 })
+    place(xml, "npc > cont_bag", { x = 10, y = 500, width = loot_width - 20, height = 190 })
 
     local background = first(xml, "equipment > background")
     if background then xml:setElementAttr(background, { width = inventory_width }) end
@@ -106,6 +107,32 @@ local function patch_inventory(filename, xml)
         </cell_15>
     ]], cont_equ)
 
+    xml:insertFromXMLString([[
+        <cont_equ x="8" y="100" width="326" height="210" stretch="1">
+            <scroll width="326" height="210" stretch="1" right_ident="0" left_ident="0" top_indent="0" bottom_indent="0" vert_interval="0" always_show_scroll="0"/>
+            <st width="326" height="210" stretch="1"/>
+            <cell stretch="1">
+                <highlight stretch="1"><texture>ui_button_inv_h</texture></highlight>
+                <pic stretch="1" align="c" alignment="c"/>
+            </cell>
+            <cell_1 x="8" y="168" width="48" height="34" stretch="1"><texture>ui_item_picker_background</texture><pic stretch="1" align="c" alignment="c"/></cell_1>
+            <cell_2 x="60" y="118" width="70" height="82" stretch="1"><texture>ui_item_picker_background</texture><pic stretch="1" align="c" alignment="c"/></cell_2>
+            <cell_3 x="134" y="118" width="110" height="82" stretch="1"><texture>ui_item_picker_background</texture><pic stretch="1" align="c" alignment="c"/></cell_3>
+            <cell_4 x="248" y="168" width="34" height="34" stretch="1"><texture>ui_item_picker_background</texture><pic stretch="1" align="c" alignment="c"/></cell_4>
+            <cell_5 x="8" y="6" width="48" height="32" stretch="1"><texture>ui_item_picker_background</texture><pic stretch="1" align="c" alignment="c"/></cell_5>
+            <cell_6 x="248" y="118" width="34" height="34" stretch="1"><texture>ui_item_picker_background</texture><pic stretch="1" align="c" alignment="c"/></cell_6>
+            <cell_7 x="118" y="6" width="90" height="108" stretch="1"><texture>ui_item_picker_background</texture><pic stretch="1" align="c" alignment="c"/></cell_7>
+            <cell_8 x="60" y="42" width="54" height="32" stretch="1"><texture>ui_item_picker_background</texture><pic stretch="1" align="c" alignment="c"/></cell_8>
+            <cell_9 x="8" y="42" width="48" height="32" stretch="1"><texture>ui_item_picker_background</texture><pic stretch="1" align="c" alignment="c"/></cell_9>
+            <cell_10 x="60" y="6" width="54" height="32" stretch="1"><texture>ui_item_picker_background</texture><pic stretch="1" align="c" alignment="c"/></cell_10>
+            <cell_11 x="0" y="-1000" width="1" height="1" stretch="1"><pic stretch="1" align="c" alignment="c"/></cell_11>
+            <cell_12 x="212" y="6" width="70" height="70" stretch="1"><texture>ui_item_picker_background</texture><pic stretch="1" align="c" alignment="c"/></cell_12>
+            <cell_13 x="212" y="80" width="70" height="34" stretch="1"><texture>ui_item_picker_background</texture><pic stretch="1" align="c" alignment="c"/></cell_13>
+            <cell_14 x="0" y="-1000" width="1" height="1" stretch="1"><pic stretch="1" align="c" alignment="c"/></cell_14>
+            <cell_15 x="8" y="78" width="106" height="36" stretch="1"><texture>ui_item_picker_background</texture><pic stretch="1" align="c" alignment="c"/></cell_15>
+        </cont_equ>
+    ]], npc)
+
     place(xml, "equipment > cont_quick", { x = stores_x + 8, y = 180, width = 253, height = 54 })
     place(xml, "equipment > cont_belt", { x = stores_x, y = 242, width = 273, height = 50 })
     place(xml, "equipment > cont_picker", { x = stores_x + 8, y = 608, width = stores_width - 8, height = 100 })
@@ -130,6 +157,12 @@ local function patch_inventory(filename, xml)
         <tetris_rig_panel x="%d" y="28" width="%d" height="140" stretch="1">
             <texture a="0">ui_inGame2_white_rect</texture>
         </tetris_rig_panel>
+        <tetris_npc_pack_panel x="692" y="430" width="322" height="160" stretch="1">
+            <texture a="0">ui_inGame2_white_rect</texture>
+        </tetris_npc_pack_panel>
+        <tetris_npc_rig_panel x="692" y="318" width="322" height="110" stretch="1">
+            <texture a="0">ui_inGame2_white_rect</texture>
+        </tetris_npc_rig_panel>
         <tetris_inner_header x="0" y="-25" width="260" height="25" stretch="1">
             <texture>ui_item_picker_background</texture>
             <text font="letterica16" align="l" x="8" y="4">Nested backpack</text>

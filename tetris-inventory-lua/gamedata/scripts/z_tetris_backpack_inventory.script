@@ -5,6 +5,9 @@ local pane_id = "tetris_pack"
 local box_id = "tetris_box"
 local floating_prefix = "tetris_inner_"
 local rig_prefix = "tetris_rig_"
+local npc_pane_id = "tetris_npc_pack"
+local npc_rig_prefix = "tetris_npc_rig_"
+local npc_equ_id = "npc_equ"
 local rig_slot = 15
 local rig_section = "tetris_test_carrier"
 local migration_key = "tetris_stock_backpack_migrated_v1"
@@ -80,6 +83,43 @@ end
 local function equipped_rig()
     local rig = db.actor and db.actor:item_in_slot(rig_slot)
     if is_rig(rig) then return rig end
+end
+
+local function owner_slot_item(owner, slot)
+    return owner and owner.item_in_slot and owner:item_in_slot(slot)
+end
+
+local function owner_pack(owner)
+    local pack = owner_slot_item(owner, 13)
+    if is_pack(pack) then return pack end
+end
+
+local function owner_rig(owner)
+    local rig = owner_slot_item(owner, rig_slot)
+    if is_rig(rig) then return rig end
+end
+
+local function item_base_slot(item)
+    if is_rig(item) then return rig_slot end
+    return (SYS_GetParam(2, item:section(), "slot") or -1) + 1
+end
+
+local function slot_first_item(item)
+    local slot = item and item_base_slot(item)
+    return slot == 1 or slot == 2 or slot == 3 or slot == 4 or slot == 7 or
+        slot == 12 or slot == 13 or slot == rig_slot
+end
+
+local function empty_dedicated_slot(item)
+    if not item or not db.actor then return end
+    local base = item_base_slot(item)
+    local slots
+    if base == 2 then slots = { 2, 3 }
+    elseif base == 3 then slots = { 3, 2 }
+    else slots = { base } end
+    for _, slot in ipairs(slots) do
+        if slot and slot > 0 and not db.actor:item_in_slot(slot) then return slot end
+    end
 end
 
 local function parse_pockets(item)
@@ -308,6 +348,20 @@ function can_acquire(pack, item)
     return areas ~= nil and first_fit(layout, areas, footprint(item)) ~= nil
 end
 
+function can_acquire_any(item)
+    if not item or not db.actor then return false end
+    if slot_first_item(item) and empty_dedicated_slot(item) then return true end
+    if slot_first_item(item) then
+        local pack = equipped_pack()
+        return pack ~= nil and can_acquire(pack, item)
+    end
+    local rig = equipped_rig()
+    if rig and can_acquire(rig, item) then return true end
+    local pack = equipped_pack()
+    if pack and can_acquire(pack, item) then return true end
+    return IsArtefact and IsArtefact(item) or false
+end
+
 local function drop_overflow(item, reason)
     if SYS_GetParam(1, item:section(), "quest_item") then return end
     printf("[Tetris inventory] Dropping loose item=%d: %s", item:id(), reason)
@@ -407,6 +461,32 @@ local function queue_ruck_contents()
     end, nil)
 end
 
+local function store_in_worn(item)
+    local rig = equipped_rig()
+    if rig and can_acquire(rig, item) then
+        local ok, reason, areas = store(rig, item, read_layout(rig, container_items(rig)))
+        if ok then
+            save_layout(rig, container_items(rig), areas)
+            return true
+        end
+        return false, reason
+    end
+    local pack = equipped_pack()
+    if pack and can_acquire(pack, item) then
+        local ok, reason, areas = store(pack, item, read_layout(pack, container_items(pack)))
+        if ok then
+            save_layout(pack, container_items(pack), areas)
+            return true
+        end
+        return false, reason
+    end
+    if IsArtefact and IsArtefact(item) then
+        db.actor:move_to_belt(item)
+        return true
+    end
+    return false, pack and "no container space" or "no worn container"
+end
+
 local function route_loose_items()
     if not next(pending_ruck) then return end
     -- Let stock loot and trade complete their own inventory updates first.
@@ -415,39 +495,42 @@ local function route_loose_items()
         return
     end
     local pack = equipped_pack()
-    if not pack then
-        for _, item in ipairs(collect(db.actor, db.actor.iterate_ruck)) do
-            if pending_ruck[item:id()] == item:name() and not is_pack(item) and not is_rig(item) then
-                drop_overflow(item, "no equipped backpack")
-            end
-        end
-        pending_ruck = {}
+    if pack and (not container_nesting(pack) or #container_items(pack) ~= item_count(pack)) then
         return
     end
-    if not container_nesting(pack) then return end
-    local contents = container_items(pack)
-    if #contents ~= item_count(pack) then return end
+    local rig = equipped_rig()
+    if rig and #container_items(rig) ~= item_count(rig) then return end
 
     local pending = pending_ruck
     pending_ruck = {}
-    local areas = read_layout(pack, contents)
     local changed = false
     for _, item in ipairs(collect(db.actor, db.actor.iterate_ruck)) do
         if pending[item:id()] == item:name() then
-            local ok, reason, new_areas = store(pack, item, areas)
-            if ok then
-                areas = new_areas
-                changed = true
+            if slot_first_item(item) then
+                local slot = empty_dedicated_slot(item)
+                if slot then
+                    db.actor:move_to_slot(item, slot, true)
+                    changed = true
+                elseif pack then
+                    local ok, reason, areas = store(pack, item, read_layout(pack, container_items(pack)))
+                    if ok then
+                        save_layout(pack, container_items(pack), areas)
+                    else
+                        drop_overflow(item, reason)
+                    end
+                    changed = true
+                elseif not is_pack(item) and not is_rig(item) then
+                    drop_overflow(item, "no empty slot or backpack")
+                    changed = true
+                end
             else
-                drop_overflow(item, reason)
+                local ok, reason = store_in_worn(item)
+                if not ok then drop_overflow(item, reason) end
                 changed = true
             end
         end
     end
-    if changed then
-        save_layout(pack, container_items(pack), areas)
-        if active_menu and active_menu:IsShown() then active_menu:On_Item_Update() end
-    end
+    if changed and active_menu and active_menu:IsShown() then active_menu:On_Item_Update() end
 end
 
 local function resize_grid(menu, pane, layout, cell_size)
@@ -502,8 +585,10 @@ end
 
 local function create_pane(menu, id, pack)
     local profile = id == box_id and "tetris_box_panel" or "tetris_pack_panel"
-    if type(id) == "string" and id:sub(1, #rig_prefix) == rig_prefix then
-        profile = "tetris_rig_panel"
+    if id == npc_pane_id then
+        profile = "tetris_npc_pack_panel"
+    elseif type(id) == "string" and (id:sub(1, #rig_prefix) == rig_prefix or id:sub(1, #npc_rig_prefix) == npc_rig_prefix) then
+        profile = id:sub(1, #npc_rig_prefix) == npc_rig_prefix and "tetris_npc_rig_panel" or "tetris_rig_panel"
     end
     local pane = utils_ui.UICellContainer(id, menu, nil, profile, menu)
     pane.tetris_initial_pos = pane.prof:GetWndPos()
@@ -515,7 +600,8 @@ local function create_pane(menu, id, pack)
 
     pane.tetris_base_cell_size = pane.grid_size
     pane.tetris_lines_x, pane.tetris_lines_y = {}, {}
-    if id ~= pane_id and id ~= box_id and id:sub(1, #rig_prefix) ~= rig_prefix then
+    if id ~= pane_id and id ~= box_id and id ~= npc_pane_id and
+        id:sub(1, #rig_prefix) ~= rig_prefix and id:sub(1, #npc_rig_prefix) ~= npc_rig_prefix then
         pane.tetris_header = menu.xml:InitStatic("tetris_inner_header", pane.prof)
         pane.tetris_close = menu.xml:InitStatic("tetris_inner_header:close", pane.tetris_header)
     end
@@ -592,8 +678,10 @@ local function create_pane(menu, id, pack)
 end
 
 local function backpack_pane(id)
-    return id == pane_id or id == box_id
-        or (type(id) == "string" and (id:sub(1, #floating_prefix) == floating_prefix or id:sub(1, #rig_prefix) == rig_prefix))
+    return id == pane_id or id == box_id or id == npc_pane_id
+        or (type(id) == "string" and (id:sub(1, #floating_prefix) == floating_prefix
+            or id:sub(1, #rig_prefix) == rig_prefix
+            or id:sub(1, #npc_rig_prefix) == npc_rig_prefix))
 end
 
 local function show_pane(menu, id, pack, cell_size)
@@ -839,6 +927,180 @@ local function player_storage_screen(menu)
     return menu.mode == "inventory" or menu.mode == "loot" or menu.mode == "repair"
 end
 
+local function corpse_loot(menu)
+    local npc = menu.mode == "loot" and not menu.npc_is_box and not menu.npc_is_companion and menu:GetPartner()
+    return npc and npc.alive and not npc:alive() and npc
+end
+
+local function npc_hidden_ids(npc)
+    local hidden = {}
+    if not npc then return hidden end
+    for slot = 1, 15 do
+        local item = owner_slot_item(npc, slot)
+        if item then
+            hidden[item:id()] = true
+            if is_container(item) then
+                for _, child in ipairs(container_items(item)) do hidden[child:id()] = true end
+            end
+        end
+    end
+    return hidden
+end
+
+local function ensure_npc_equ(menu)
+    if menu.CC[npc_equ_id] or not menu.npc_dialog then return menu.CC[npc_equ_id] end
+    local ok, cc = pcall(function()
+        return utils_ui.UICellContainer(npc_equ_id, menu, "npc:cont_equ", "npc:cont_equ", menu.npc_dialog, true)
+    end)
+    if not ok or not cc then
+        printf("! [Tetris inventory] NPC equipment doll missing: %s", tostring(cc))
+        return
+    end
+    cc.disable_callback["On_CC_Add"] = true
+    cc.disable_callback["On_CC_Remove"] = true
+    for slot = 1, 15 do
+        pcall(function() cc:AddItemManual(nil, nil, slot) end)
+    end
+    menu.CC[npc_equ_id] = cc
+    menu.bag_id[npc_equ_id] = menu.bag_id.npc_bag
+    return cc
+end
+
+local function fill_npc_equ(menu, npc)
+    local cc = ensure_npc_equ(menu)
+    if not cc then return end
+    for slot = 1, 15 do
+        local item = npc and owner_slot_item(npc, slot)
+        if item then cc:AddItemManual(item, nil, slot)
+        else cc:RemoveItemManual(slot) end
+    end
+end
+
+local function strip_npc_bag(menu, npc)
+    local bag = menu.CC.npc_bag
+    if not bag or not npc then return end
+    local hidden = npc_hidden_ids(npc)
+    for id in pairs(bag.indx_id or {}) do
+        if hidden[id] then bag:RemoveItem_byID(id) end
+    end
+end
+
+local function show_npc_rig(menu, rig, origin_x, origin_y)
+    local pockets = rig and parse_pockets(rig) or default_pockets
+    if not rig then
+        for _, pocket in ipairs(pockets) do show_pane(menu, npc_rig_prefix .. pocket.id) end
+        return origin_y
+    end
+    for _, pocket in ipairs(pockets) do
+        local id = npc_rig_prefix .. pocket.id
+        if not menu.CC[id] then create_pane(menu, id, rig) end
+    end
+    local items = container_items(rig)
+    local areas = read_layout(rig, items)
+    save_layout(rig, items, areas)
+    local x, y, row_height = origin_x, origin_y, 0
+    local row_limit = origin_x + 320
+    for _, pocket in ipairs(pockets) do
+        local id = npc_rig_prefix .. pocket.id
+        local pane = menu.CC[id]
+        resize_grid(menu, pane, pocket, 22)
+        pane.tetris_owner = rig
+        pane.tetris_owner_id = rig:id()
+        pane.tetris_pocket = pocket.id
+        pane.tetris_nesting = false
+        local pocket_items, pocket_areas = {}, {}
+        for _, item in ipairs(items) do
+            local area = areas[item:id()]
+            if area and area.group == pocket.id then
+                pocket_items[#pocket_items + 1] = item
+                pocket_areas[item:id()] = area
+            end
+        end
+        pane.tetris_areas = pocket_areas
+        pane.tetris_key = nil
+        while #pane.grid < pocket.rows do pane:Grow() end
+        pane:Reinit(pocket_items)
+        local width = pane.prof:GetWidth()
+        if x > origin_x and x + width > row_limit then
+            x = origin_x
+            y = y + row_height + 8
+            row_height = 0
+        end
+        pane.prof:SetWndPos(vector2():set(x, y))
+        pane:Show(true)
+        x = x + width + 6
+        row_height = math.max(row_height, pane.prof:GetHeight())
+    end
+    return y + row_height + 8
+end
+
+local function show_npc_loot(menu)
+    local npc = corpse_loot(menu)
+    local cc = menu.CC[npc_equ_id]
+    if not npc then
+        if cc then cc:Show(false) end
+        show_pane(menu, npc_pane_id)
+        show_npc_rig(menu)
+        return
+    end
+    fill_npc_equ(menu, npc)
+    if menu.CC[npc_equ_id] then menu.CC[npc_equ_id]:Show(true) end
+    strip_npc_bag(menu, npc)
+    local npc_pos = menu.npc_dialog and menu.npc_dialog:GetWndPos() or vector2():set(682, 0)
+    local y = 318
+    y = show_npc_rig(menu, owner_rig(npc), npc_pos.x + 10, y)
+    local pack = owner_pack(npc)
+    show_pane(menu, npc_pane_id, pack, 22)
+    local pane = menu.CC[npc_pane_id]
+    if pane and pack then
+        pane.prof:SetWndPos(vector2():set(npc_pos.x + 10, y))
+        y = y + pane.prof:GetHeight() + 8
+    end
+    if menu.CC.npc_bag and menu.CC.npc_bag.prof then
+        local bag_y = math.min(y, 500)
+        menu.CC.npc_bag.prof:SetWndPos(vector2():set(10, bag_y))
+        menu.CC.npc_bag.prof:SetWndSize(vector2():set(322, math.max(80, 690 - bag_y)))
+        menu.CC.npc_bag:Show(true)
+    end
+end
+
+local function take_loot_item(menu, item, from)
+    if not item then return end
+    if slot_first_item(item) then
+        local slot = empty_dedicated_slot(item)
+        if slot then
+            local parent = item:parent()
+            if not parent or parent:id() ~= db.actor:id() then
+                if not db.actor:tetris_backpack_move(item, true) then
+                    menu:SetHint("The item could not be taken")
+                    return
+                end
+            end
+            db.actor:move_to_slot(item, slot, true)
+            menu:On_Item_Update()
+            refresh(menu)
+            return
+        end
+        local pack = equipped_pack()
+        if pack and can_acquire(pack, item) then return move_item(menu, pack, item, from) end
+        menu:SetHint(pack and "The item does not fit in your backpack" or "No empty slot or backpack")
+        return
+    end
+    local rig = equipped_rig()
+    if rig and can_acquire(rig, item) then return move_item(menu, rig, item, from) end
+    local pack = equipped_pack()
+    if pack and can_acquire(pack, item) then return move_item(menu, pack, item, from) end
+    if IsArtefact and IsArtefact(item) then
+        if db.actor:tetris_backpack_move(item, true) then
+            db.actor:move_to_belt(item)
+            menu:On_Item_Update()
+            refresh(menu)
+            return
+        end
+    end
+    menu:SetHint("No worn container has room for that item")
+end
+
 local function refresh(menu)
     local inventory = menu.mode == "inventory"
     local player_storage = player_storage_screen(menu)
@@ -873,6 +1135,7 @@ local function refresh(menu)
         menu.CC.npc_bag:Show(not box)
         if box and pack then menu.CC.actor_bag:Show(false) end
     end
+    if menu.mode == "loot" then show_npc_loot(menu) end
     local ids = menu.tetris_float_ids or {}
     menu.tetris_float_ids = ids
     for index = #ids, 1, -1 do
@@ -908,7 +1171,7 @@ local function hovered_pane(menu)
         if not floating.tetris_header:IsCursorOverWindow() then return floating end
         return
     end
-    for _, id in ipairs({pane_id, box_id}) do
+    for _, id in ipairs({pane_id, box_id, npc_pane_id}) do
         local pane = menu.CC[id]
         if pane and pane.tetris_owner and pane:IsCursorOverWindow() then return pane end
     end
@@ -916,6 +1179,14 @@ local function hovered_pane(menu)
     if rig then
         for _, pocket in ipairs(parse_pockets(rig)) do
             local pane = menu.CC[rig_pane_id(pocket.id)]
+            if pane and pane.tetris_owner and pane:IsCursorOverWindow() then return pane end
+        end
+    end
+    local npc = corpse_loot(menu)
+    local npc_rig = npc and owner_rig(npc)
+    if npc_rig then
+        for _, pocket in ipairs(parse_pockets(npc_rig)) do
+            local pane = menu.CC[npc_rig_prefix .. pocket.id]
             if pane and pane.tetris_owner and pane:IsCursorOverWindow() then return pane end
         end
     end
@@ -1084,6 +1355,7 @@ function on_game_start()
             end
         end
         if self.mode == "inventory" then migrate_ruck() end
+        if self.mode == "loot" then ensure_npc_equ(self) end
         patch_rig_slot_hover(self)
         restore_status_icons(self)
         apply_screen_layout(self)
@@ -1105,10 +1377,28 @@ function on_game_start()
         if storage_screen(self) or self.mode == "loot" then refresh(self) end
     end
 
+    local loot_reset = menu_class.LMode_ResetInventories
+    menu_class.LMode_ResetInventories = function(self, reset_only)
+        loot_reset(self, reset_only)
+        if not reset_only then
+            local npc = corpse_loot(self)
+            if npc then
+                fill_npc_equ(self, npc)
+                strip_npc_bag(self, npc)
+            end
+            refresh(self)
+        end
+    end
+
     local loot_refresh = menu_class.LMode_RefreshInventories
     menu_class.LMode_RefreshInventories = function(self)
         loot_refresh(self)
-        if self.npc_is_box then refresh(self) end
+        local npc = corpse_loot(self)
+        if npc then
+            fill_npc_equ(self, npc)
+            strip_npc_bag(self, npc)
+        end
+        if self.mode == "loot" then refresh(self) end
     end
 
     local update = menu_class.Update
@@ -1246,6 +1536,14 @@ function on_game_start()
             open and "Opened" or "Closed", id, container_count(item))
         refresh(self)
     end
+    local drop_item = menu_class.Action_Drop
+    menu_class.Action_Drop = function(self, obj, bag)
+        if is_container(obj) then
+            printf("[Tetris inventory] Dropping %s id=%d children=%d",
+                is_rig(obj) and "rig" or "backpack", obj:id(), math.max(0, container_count(obj)))
+        end
+        return drop_item(self, obj, bag)
+    end
     menu_class.Tetris_DropItem = function(self, id, bag)
         local item = level.object_by_id(id)
         if not item then return end
@@ -1320,14 +1618,8 @@ function on_game_start()
     menu_class.Tetris_TakeBoxItem = function(self, id)
         local item, pack = level.object_by_id(id), equipped_pack()
         if not item or not active_box(self) then return end
-        if not pack then
-            if is_pack(item) or is_rig(item) then return equip_default(self, item, self.CC[box_id]) end
-            self:SetHint("Equip a backpack before taking items")
-            return
-        end
-        if can_acquire(pack, item) then return move_item(self, pack, item, box_id) end
-        if can_equip_item(self, item) then return equip_default(self, item, self.CC[box_id]) end
-        self:SetHint("The item does not fit in your backpack")
+        if can_acquire_any(item) then return take_loot_item(self, item, box_id) end
+        self:SetHint("No empty slot or worn container can take that item")
     end
 
     local mouse1 = menu_class.On_CC_Mouse1
@@ -1346,12 +1638,10 @@ function on_game_start()
         if item and bag == box_id then return self:Tetris_TakeBoxItem(item:id()) end
         local box = active_box(self)
         if box and item and bag == pane_id then return move_item(self, box, item, bag) end
-        if self.mode == "loot" and item and bag == "npc_bag" and not self.npc_is_box then
-            local pack = equipped_pack()
-            if pack and can_acquire(pack, item) then return move_item(self, pack, item, bag) end
-            if can_equip_item(self, item) then return equip_default(self, item, self.CC[pane_id] or self.CC.actor_bag) end
-            self:SetHint(pack and "The item does not fit in your backpack" or "Equip a backpack before taking items")
-            return
+        if self.mode == "loot" and item and not self.npc_is_box and
+            (bag == "npc_bag" or bag == npc_equ_id or bag == npc_pane_id or
+                (type(bag) == "string" and bag:sub(1, #npc_rig_prefix) == npc_rig_prefix)) then
+            return take_loot_item(self, item, bag)
         end
         if self.mode == "loot" and item and bag == pane_id and not self.npc_is_box then
             local npc = self:GetPartner()
@@ -1390,10 +1680,9 @@ function on_game_start()
 
     local cond_move = menu_class.Cond_Move
     menu_class.Cond_Move = function(self, item, from, temporary, to)
-        if self.mode == "loot" and from == "npc_bag" and item then
-            local pack = equipped_pack()
-            if pack and not can_acquire(pack, item) then return false end
-            if not pack and not is_pack(item) and not is_rig(item) then return false end
+        if self.mode == "loot" and item and (from == "npc_bag" or from == npc_equ_id or
+            from == npc_pane_id or (type(from) == "string" and from:sub(1, #npc_rig_prefix) == npc_rig_prefix)) then
+            if not can_acquire_any(item) then return false end
         end
         return cond_move(self, item, from, temporary, to)
     end
@@ -1501,17 +1790,30 @@ function on_game_start()
             return
         end
         if self.mode ~= "loot" then return take_all(self) end
-        if not pack then
-            self:SetHint("Equip a backpack before taking items")
-            return
-        end
         local npc = self:GetPartner()
         if not npc then return end
+        if corpse_loot(self) then
+            for slot = 1, 15 do
+                local item = owner_slot_item(npc, slot)
+                if item and can_acquire_any(item) then take_loot_item(self, item, npc_equ_id) end
+            end
+            local npc_pack, npc_rig = owner_pack(npc), owner_rig(npc)
+            if npc_rig then
+                for _, item in ipairs(container_items(npc_rig)) do
+                    if can_acquire_any(item) then take_loot_item(self, item, npc_rig_prefix) end
+                end
+            end
+            if npc_pack then
+                for _, item in ipairs(container_items(npc_pack)) do
+                    if can_acquire_any(item) then take_loot_item(self, item, npc_pane_id) end
+                end
+            end
+        end
         local bag = self.CC.npc_bag
         if not bag then return end
         for id in pairs(bag.indx_id) do
             local item = level.object_by_id(id)
-            if item and can_acquire(pack, item) then move_item(self, pack, item, "npc_bag") end
+            if item and can_acquire_any(item) then take_loot_item(self, item, "npc_bag") end
         end
     end
     menu_class.LMode_PutAll = function(self)
@@ -1543,8 +1845,22 @@ function on_game_start()
         if not pane and hovered_floating_pane(self) then return end
         local item = self.CC[from] and self.CC[from]:GetObj(index)
         if not item then return end
-        if not pane and not backpack_pane(from) and not (from == "actor_equ" and is_rig(item)) then
+        local npc_loot_from = from == "npc_bag" or from == npc_equ_id or from == npc_pane_id or
+            (type(from) == "string" and from:sub(1, #npc_rig_prefix) == npc_rig_prefix)
+        if not pane and not backpack_pane(from) and not (from == "actor_equ" and is_rig(item)) and
+            not (self.mode == "loot" and npc_loot_from) then
             return drag_drop(self, from, index)
+        end
+        if self.mode == "loot" and npc_loot_from and not pane then
+            local _, slot = self.CC.actor_equ:GetCell_Focused()
+            if slot and empty_dedicated_slot(item) then
+                return take_loot_item(self, item, from)
+            end
+            if self.CC[pane_id] and self.CC[pane_id]:IsCursorOverWindow() then
+                local pack = equipped_pack()
+                if pack then return move_item(self, pack, item, from) end
+            end
+            return take_loot_item(self, item, from)
         end
         from = self:Picker_Ownership(from, index, item)
         if pane then

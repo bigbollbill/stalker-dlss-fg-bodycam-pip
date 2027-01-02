@@ -13,26 +13,35 @@ bool CContainerItem::IsContainerEntity(const CSE_Abstract& entity)
 	return entity.m_tClassID == CLSID_EQUIPMENT_BACKPACK;
 }
 
+bool TetrisSlotFirstItem(CInventoryItem& item)
+{
+	const auto slot = item.BaseSlot();
+	return slot == KNIFE_SLOT || slot == INV_SLOT_2 || slot == INV_SLOT_3 || slot == GRENADE_SLOT ||
+		slot == OUTFIT_SLOT || slot == HELMET_SLOT || slot == BACKPACK_SLOT || slot == CUSTOM_SLOT_2;
+}
+
 bool TetrisCanAcquireItem(CActor& actor, CGameObject& item)
 {
 	if (!IsGameTypeSingle() || !strstr(Core.Params, "-dbg"))
 		return true;
-	if (!smart_cast<CInventoryItem*>(&item))
+	auto* inventory_item = smart_cast<CInventoryItem*>(&item);
+	if (!inventory_item)
+		return true;
+
+	if (TetrisSlotFirstItem(*inventory_item) && TetrisPickupSlot(actor, *inventory_item) != NO_ACTIVE_SLOT)
 		return true;
 
 	const auto* equipped = smart_cast<CBackpack*>(actor.inventory().ItemFromSlot(BACKPACK_SLOT));
 	if (equipped && equipped->SupportsContents())
 		return true;
 
-	auto* backpack = smart_cast<CBackpack*>(&item);
-	if (backpack && backpack->SupportsContents() && backpack->BaseSlot() == BACKPACK_SLOT &&
-		actor.inventory().CanPutInSlot(backpack, BACKPACK_SLOT))
-		return true;
-
-	auto* inventory_item = smart_cast<CInventoryItem*>(&item);
-	return inventory_item && inventory_item->BaseSlot() == CUSTOM_SLOT_2 &&
-		actor.inventory().LastSlot() >= CUSTOM_SLOT_2 &&
-		actor.inventory().CanPutInSlot(inventory_item, CUSTOM_SLOT_2);
+	if (actor.inventory().LastSlot() >= CUSTOM_SLOT_2)
+	{
+		const auto* rig = smart_cast<CContainerItem*>(actor.inventory().ItemFromSlot(CUSTOM_SLOT_2));
+		if (rig && rig->SupportsContents())
+			return true;
+	}
+	return false;
 }
 
 u16 TetrisPickupSlot(CActor& actor, CInventoryItem& item)

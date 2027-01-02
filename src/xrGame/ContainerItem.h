@@ -4,6 +4,7 @@
 
 class CActor;
 bool TetrisCanAcquireItem(CActor& actor, CGameObject& item);
+bool TetrisSlotFirstItem(CInventoryItem& item);
 u16 TetrisPickupSlot(CActor& actor, CInventoryItem& item);
 constexpr u32 TetrisSlotPickupMarker = 0x54534c54;
 

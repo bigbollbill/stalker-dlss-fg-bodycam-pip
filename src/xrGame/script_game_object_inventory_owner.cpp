@@ -433,6 +433,13 @@ static bool tetris_pack_accessible(CGameObject& object, CActor& actor)
 		auto* parent = smart_cast<CGameObject*>(current->H_Parent());
 		if (parent == &actor)
 			return pack->m_pInventory == &actor.inventory();
+		if (parent && smart_cast<CInventoryOwner*>(parent) && !smart_cast<CContainerItem*>(parent))
+		{
+			auto* owner = smart_cast<CInventoryOwner*>(parent);
+			return !parent->getDestroy() &&
+				parent->Position().distance_to_sqr(actor.Position()) <= 16.f &&
+				pack->m_pInventory == &owner->inventory();
+		}
 		current = parent;
 	}
 	return false;
